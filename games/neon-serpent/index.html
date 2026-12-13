@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#070720" />
+  <title>Neon Serpent — Snake Game</title>
+  <meta name="description" content="Neon Serpent: a vibrant, silky-smooth snake game with colourful blockers, power-ups, light and dark themes, and a high-score leaderboard. Play with keyboard, mouse or touch." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Neon Serpent — Snake Game" />
+  <meta property="og:description" content="A vibrant, silky-smooth snake game with colourful blockers, power-ups and a high-score leaderboard." />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml" />
+  <script>
+    (function () {
+      var t = 'dark';
+      try {
+        var s = JSON.parse(localStorage.getItem('neonSerpent.settings.v1')) || {};
+        t = s.theme || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+      } catch (e) { /* storage unavailable */ }
+      document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-aurora" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="../" title="All games">
+        <span class="logo" aria-hidden="true"></span>
+        <h1>Neon <span>Serpent</span></h1>
+      </a>
+
+      <div class="hud">
+        <div class="stat" data-accent="pink"><label>Score</label><b id="score">0</b></div>
+        <div class="stat" data-accent="gold"><label>Best</label><b id="best">0</b></div>
+        <div class="stat" data-accent="cyan"><label>Level</label><b id="level">1</b></div>
+        <div class="stat" data-accent="lime"><label>Length</label><b id="length">4</b></div>
+      </div>
+
+      <div class="actions">
+        <button id="btnTheme" class="icon-btn" title="Light / dark theme (T)" aria-label="Toggle theme">
+          <svg class="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a.6.6 0 0 0-.8-.7A9.5 9.5 0 1 0 21.2 15.4a.6.6 0 0 0-.7-.8z"/></svg>
+          <svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.8v2.6M12 19.6v2.6M4.8 4.8l1.8 1.8M17.4 17.4l1.8 1.8M1.8 12h2.6M19.6 12h2.6M4.8 19.2l1.8-1.8M17.4 6.6l1.8-1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <button id="btnPause" class="icon-btn" title="Pause / Resume (Space)" aria-label="Pause">
+          <svg class="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>
+          <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+        </button>
+        <button id="btnMute" class="icon-btn" title="Sound on / off (M)" aria-label="Toggle sound">
+          <svg class="i-sound" viewBox="0 0 24 24"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.4 3.6a.8.8 0 0 0 1.3-.6V5.5a.8.8 0 0 0-1.3-.6L8 8.5H5a1 1 0 0 0-1 1z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="i-mute" viewBox="0 0 24 24"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.4 3.6a.8.8 0 0 0 1.3-.6V5.5a.8.8 0 0 0-1.3-.6L8 8.5H5a1 1 0 0 0-1 1z"/><path d="M17 9.5l5 5M22 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section id="stage" class="stage">
+        <div id="boardWrap" class="board-wrap">
+          <canvas id="game" aria-label="Snake game board"></canvas>
+
+          <div id="power" class="power hidden">
+            <span id="powerName"></span>
+            <div class="bar"><i id="powerBar"></i></div>
+          </div>
+
+          <div id="overlay" class="overlay">
+            <div class="screen" data-screen="menu">
+              <div class="title-art">NEON<span>SERPENT</span></div>
+              <p class="tagline">Slither past crystals, lava, acid, patrol drones and laser gates.<br />Eat, grow, survive.</p>
+              <button class="btn primary" data-action="start">Play</button>
+              <div class="howto">
+                <div class="desk-only"><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to steer</div>
+                <div class="desk-only">Or just move the mouse: the snake chases your cursor</div>
+                <div class="desk-only"><kbd>Space</kbd> pause &middot; <kbd>+</kbd><kbd>&minus;</kbd> zoom board &middot; <kbd>T</kbd> theme &middot; <kbd>M</kbd> mute</div>
+                <div class="touch-only">Swipe anywhere on the board to steer</div>
+                <div class="touch-only">Scroll down for speed, board and theme options</div>
+              </div>
+            </div>
+
+            <div class="screen hidden" data-screen="paused">
+              <h2>Paused</h2>
+              <p class="muted">Take a breath. The serpent will wait.</p>
+              <div class="btn-row">
+                <button class="btn primary" data-action="resume">Resume</button>
+                <button class="btn ghost" data-action="start">Restart</button>
+              </div>
+            </div>
+
+            <div class="screen hidden" data-screen="over">
+              <div id="newRecord" class="badge hidden">New High Score!</div>
+              <h2>Game Over</h2>
+              <p id="deathCause" class="muted"></p>
+              <div class="results">
+                <div><label>Score</label><b id="finalScore">0</b></div>
+                <div><label>Best</label><b id="finalBest">0</b></div>
+                <div><label>Level</label><b id="finalLevel">1</b></div>
+                <div><label>Length</label><b id="finalLength">4</b></div>
+              </div>
+              <button class="btn primary" data-action="start">Play Again</button>
+              <small class="muted hint desk-only">Press <kbd>Enter</kbd> to restart</small>
+            </div>
+          </div>
+        </div>
+
+        <div id="boardInfo" class="board-info"></div>
+      </section>
+
+      <aside class="panel panel-left">
+        <div class="card settings">
+          <h3>Customize</h3>
+          <div class="setting">
+            <label>Snake speed <span class="muted">&middot; rises every level</span></label>
+            <div class="seg" data-setting="speed">
+              <button data-value="chill">Chill</button>
+              <button data-value="normal">Normal</button>
+              <button data-value="fast">Fast</button>
+              <button data-value="insane">Insane</button>
+            </div>
+            <div id="speedMeter" class="speed-meter">
+              <div class="track">
+                <i id="speedFill"></i>
+                <span class="tick" style="left: 20%"></span>
+                <span class="tick" style="left: 45%"></span>
+                <span class="tick" style="left: 75%"></span>
+              </div>
+              <div class="readout"><span id="speedNow">Chill</span><span id="speedLevel">Lv 1</span></div>
+            </div>
+          </div>
+          <div class="setting">
+            <label>Obstacle density <span class="muted">&middot; grows every level</span></label>
+            <div class="seg" data-setting="obstacles">
+              <button data-value="sparse">Sparse</button>
+              <button data-value="normal">Normal</button>
+              <button data-value="dense">Dense</button>
+              <button data-value="chaos">Chaos</button>
+            </div>
+            <div id="obstacleMeter" class="speed-meter obstacle-meter">
+              <div class="track">
+                <i id="obstacleFill"></i>
+                <span class="tick" style="left: 20%"></span>
+                <span class="tick" style="left: 42.5%"></span>
+                <span class="tick" style="left: 70%"></span>
+              </div>
+              <div class="readout"><span id="obstacleNow">Normal</span><span id="obstacleLevel">Lv 1</span></div>
+            </div>
+          </div>
+          <p class="speed-key"><i class="key-start"></i>your start <i class="key-now"></i>reached this level</p>
+          <div class="setting">
+            <label>Board density <span class="muted">&middot; zoom in / out</span></label>
+            <div class="seg" data-setting="board">
+              <button data-value="24x16" title="Zoomed in: big cells">24&times;16</button>
+              <button data-value="30x20" title="Classic">30&times;20</button>
+              <button data-value="36x24" title="Default">36&times;24</button>
+              <button data-value="45x30" title="Zoomed out: tiny cells">45&times;30</button>
+            </div>
+          </div>
+          <div class="setting">
+            <label>Controls</label>
+            <div class="seg" data-setting="control">
+              <button data-value="both">Both</button>
+              <button data-value="keys">Keys</button>
+              <button data-value="mouse">Mouse</button>
+            </div>
+          </div>
+          <div class="setting">
+            <label>Theme</label>
+            <div class="seg" data-setting="theme">
+              <button data-value="dark">Dark</button>
+              <button data-value="light">Light</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <aside class="panel panel-right">
+        <div class="card leaderboard">
+          <div class="card-head">
+            <h3>Leaderboard</h3>
+            <div class="tabs" id="historyTabs">
+              <button data-tab="top" class="active">Top 5</button>
+              <button data-tab="recent">Recent</button>
+            </div>
+          </div>
+          <div class="best-row">
+            <div>
+              <label>High Score</label>
+              <div id="bestMeta" class="muted small">No games played yet</div>
+            </div>
+            <div id="bestBig" class="best-big">0</div>
+          </div>
+          <ol id="history" class="history"></ol>
+          <div class="card-foot">
+            <span id="games" class="muted small">0 games played</span>
+            <button id="btnClear" class="link-btn">Clear</button>
+          </div>
+        </div>
+
+        <div class="card legend">
+          <h3>Field Guide</h3>
+          <ul>
+            <li title="5 flavours, +10 points, grow by 1"><canvas data-icon="food"></canvas><div><b>Fruit</b><span>+10, grow</span></div></li>
+            <li title="+50 points, appears briefly"><canvas data-icon="star"></canvas><div><b>Star</b><span>+50 bonus</span></div></li>
+            <li title="Phase through blockers for 6 seconds"><canvas data-icon="ghost"></canvas><div><b>Ghost</b><span>Phase 6s</span></div></li>
+            <li title="Slow motion for 6 seconds"><canvas data-icon="slow"></canvas><div><b>Chrono</b><span>Slow-mo 6s</span></div></li>
+            <li title="Lose 3 tail segments"><canvas data-icon="shrink"></canvas><div><b>Shrink</b><span>&minus;3 tail</span></div></li>
+            <li title="Solid, sharp, deadly"><canvas data-icon="crystal"></canvas><div><b>Crystal</b><span>Solid</span></div></li>
+            <li title="Don't headbutt it"><canvas data-icon="rock"></canvas><div><b>Boulder</b><span>Solid</span></div></li>
+            <li title="Appears from level 2"><canvas data-icon="lava"></canvas><div><b>Lava</b><span>Lv 2+</span></div></li>
+            <li title="Toxic green goo, appears from level 2"><canvas data-icon="acid"></canvas><div><b>Acid</b><span>Lv 2+</span></div></li>
+            <li title="Patrols back and forth, from level 2"><canvas data-icon="drone"></canvas><div><b>Drone</b><span>Lv 2+, patrols</span></div></li>
+            <li title="Spins and roams, from level 4"><canvas data-icon="saw"></canvas><div><b>Buzz-saw</b><span>Lv 4+</span></div></li>
+            <li title="Flashes yellow before firing, from level 3"><canvas data-icon="laser"></canvas><div><b>Laser</b><span>Lv 3+, warns</span></div></li>
+          </ul>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

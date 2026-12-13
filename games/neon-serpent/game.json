@@ -1,0 +1,11 @@
+{
+  "slug": "neon-serpent",
+  "title": "Neon Serpent",
+  "tagline": "Silky-smooth snake with crystals, lava, drones and laser gates.",
+  "tags": ["Arcade", "Classic", "Endless"],
+  "controls": ["Keyboard", "Mouse", "Touch"],
+  "accent": ["#ff3ea5", "#22d3ff"],
+  "cover": "cover.jpg",
+  "status": "live",
+  "added": "2026-12-13"
+}

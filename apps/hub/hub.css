@@ -1,0 +1,123 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+html { color-scheme: dark light; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font);
+  color: var(--text);
+  background:
+    radial-gradient(1100px 600px at 10% -10%, rgba(155, 92, 255, 0.28), transparent 60%),
+    radial-gradient(900px 520px at 100% 0%, rgba(34, 211, 255, 0.18), transparent 60%),
+    radial-gradient(800px 500px at 50% 110%, rgba(255, 62, 165, 0.16), transparent 60%),
+    linear-gradient(180deg, var(--bg), var(--bg-2));
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; }
+
+.hero, main, .foot { width: min(1120px, 100% - 40px); margin-inline: auto; }
+
+.hero { padding: 36px 0 28px; }
+
+.brand {
+  display: inline-flex; align-items: center; gap: 12px;
+  text-decoration: none; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; font-size: 14px;
+}
+.brand img { border-radius: 10px; box-shadow: 0 0 22px rgba(255, 62, 165, 0.35); }
+.brand b { color: var(--c-cyan); }
+
+h1 {
+  margin: 44px 0 12px;
+  font-size: clamp(34px, 6vw, 64px);
+  line-height: 1.05;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+.rainbow {
+  background: var(--rainbow);
+  background-size: 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shimmer 8s linear infinite;
+}
+@keyframes shimmer { to { background-position: 200% 0; } }
+
+.lead { margin: 0; max-width: 560px; color: var(--muted); font-size: clamp(15px, 2vw, 18px); line-height: 1.6; }
+
+.section-head { display: flex; align-items: baseline; gap: 10px; margin: 26px 0 16px; }
+.section-head h2 { margin: 0; font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase; }
+.count {
+  font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--panel-border); color: var(--muted);
+}
+
+.grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.card {
+  --a1: var(--c-pink); --a2: var(--c-cyan);
+  display: flex; flex-direction: column; height: 100%;
+  text-decoration: none;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.card:hover, .card:focus-visible {
+  transform: translateY(-4px);
+  border-color: var(--a1);
+  box-shadow: var(--shadow), 0 0 0 1px var(--a1), 0 12px 40px color-mix(in srgb, var(--a1) 35%, transparent);
+  outline: none;
+}
+
+.cover {
+  position: relative; aspect-ratio: 16 / 9; overflow: hidden;
+  background: linear-gradient(135deg, var(--a1), var(--a2));
+}
+.cover img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.4s ease; }
+.card:hover .cover img { transform: scale(1.04); }
+.cover .initials {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 54px; font-weight: 900; color: rgba(255, 255, 255, 0.92); letter-spacing: 0.04em;
+}
+
+.body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.body h3 { margin: 0; font-size: 19px; font-weight: 800; }
+.body p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+.tags span {
+  font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--a2) 45%, transparent);
+  color: var(--text); background: color-mix(in srgb, var(--a2) 12%, transparent);
+}
+
+.play {
+  align-self: flex-start; margin-top: 4px;
+  font-size: 13px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
+  padding: 8px 16px; border-radius: 999px; color: #fff;
+  background: linear-gradient(90deg, var(--a1), var(--a2));
+}
+
+.foot {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+  margin-top: 56px; padding: 22px 0 32px;
+  border-top: 1px solid var(--panel-border);
+  color: var(--muted); font-size: 13px;
+}
+
+.not-found { min-height: 70vh; display: grid; place-content: center; text-align: center; gap: 12px; }
+.not-found h1 { margin: 0; }
+.not-found p { margin: 0 0 12px; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .rainbow { animation: none; }
+  .card, .cover img { transition: none; }
+}

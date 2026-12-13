@@ -1,0 +1,77 @@
+# All About CS Games
+
+Free browser games, each served at its own path on one domain:
+
+| URL | Source |
+| --- | --- |
+| `games.allaboutcs.dev/` | `apps/hub/` (game catalogue) |
+| `games.allaboutcs.dev/neon-serpent/` | `games/neon-serpent/` |
+
+## Structure
+
+```
+apps/hub/            Landing page; game cards are generated at build time
+games/<slug>/        One folder per game, published at /<slug>/
+  game.json          Manifest: title, tagline, tags, accent colours, cover, status
+packages/shared/     Brand tokens and favicon, published at /shared/
+scripts/build.mjs    Assembles everything into dist/ (what Vercel serves)
+scripts/new-game.mjs Scaffolds a new draft game
+scripts/check.mjs    Syntax-checks all JavaScript
+vercel.json          Vercel build, routing and header config
+```
+
+There are no dependencies to install; Node 20+ is all you need.
+
+## Commands
+
+```bash
+npm run dev                             # build (including drafts) and serve at http://localhost:3000
+npm run preview                         # production build, served locally
+npm run build                           # production build into dist/
+npm run check                           # syntax check + build (also runs in CI)
+npm run new-game -- sugar-rush "Sugar Rush"
+```
+
+## Adding a game
+
+1. `npm run new-game -- <slug> "<Title>"` creates `games/<slug>/` with `"status": "draft"`.
+2. Build the game. Drafts only appear in `npm run dev`, never in production.
+3. Add a 16:9 `cover.jpg` (about 960×540) and reference it as `"cover"` in `game.json`.
+4. Set `"status": "live"` and push. The hub card, sitemap and `games.json` update automatically.
+
+Rules for every game:
+
+- **Use relative asset paths** (`style.css`, `../shared/tokens.css`). Pages are served at `/<slug>/` with a trailing slash, so relative paths resolve inside the game's folder.
+- **Prefix localStorage keys** with the game name (for example `neonSerpent.`). All games share one origin and its storage.
+- **Games with a bundler** (Vite, Phaser and so on): set `"build": "npm ci && npm run build"` and `"outDir": "dist"` in `game.json`, and configure the bundler's base path as `/<slug>/`.
+
+## Deploying to Vercel
+
+1. Push this repo to GitHub.
+2. Import it at [vercel.com/new](https://vercel.com/new). Leave the defaults: `vercel.json` already sets the build command and the `dist` output folder.
+3. In **Project → Settings → Domains**, add `games.allaboutcs.dev`, then create the CNAME record Vercel shows at your DNS provider.
+4. Optionally set the `SITE_URL` environment variable if the domain differs (it is used for canonical URLs and the sitemap).
+
+Every push to `main` deploys to production, and every pull request gets a preview URL.
+
+## Analytics (Umami)
+
+The build adds the [Umami](https://analytics.allaboutcs.dev) tracker to every published page, including new games, so each game shows up on the dashboard by its path (`/neon-serpent/`, ...).
+
+- Only `games.allaboutcs.dev` reports (`data-domains`), so local runs and Vercel preview URLs are not counted.
+- Custom events:
+  - `open-game`: a hub card was clicked (`game`).
+  - `game-start`: a run began (`game` plus settings).
+  - `game-over`: a run ended (`game`, `score`, `level`, `length`, `cause` plus settings).
+
+  To add events in a game, use the `track()` helper from the scaffold.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `UMAMI_WEBSITE_ID` | the allaboutcs.dev website | Website to report to; set to empty to disable |
+| `UMAMI_SRC` | `https://analytics.allaboutcs.dev/script.js` | Tracker URL |
+| `UMAMI_DOMAINS` | hostname of `SITE_URL` | Comma-separated hostnames allowed to report |
+
+To keep games separate from the main site, add a website for `games.allaboutcs.dev` in Umami and set its ID as `UMAMI_WEBSITE_ID` in Vercel.
+
+> Vercel's Hobby (free) plan is for non-commercial use. Ads or paid features require the Pro plan.
