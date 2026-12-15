@@ -1,0 +1,11 @@
+{
+  "slug": "neon-muncher",
+  "title": "Neon Muncher",
+  "tagline": "Four ghost minds, one glowing maze. Eat the lights before they catch you.",
+  "tags": ["Arcade", "Classic", "Maze"],
+  "controls": ["Keyboard", "Touch", "Gamepad"],
+  "accent": ["#ffe14a", "#3d8bff"],
+  "cover": "cover.jpg",
+  "status": "live",
+  "added": "2026-12-15"
+}

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#070814" />
+  <title>Neon Muncher — Maze Chase</title>
+  <meta name="description" content="Neon Muncher is a smooth maze chase. Four ghosts with different minds, energizers that flip the hunt, and levels that ease up in speed and pressure. Keyboard, touch, or a gamepad." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Neon Muncher — Maze Chase" />
+  <meta property="og:description" content="Four ghost minds, one glowing maze. Eat the lights before they catch you." />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml" />
+  <script>
+    (function () {
+      var theme = 'dark';
+      try {
+        var s = JSON.parse(localStorage.getItem('neonMuncher.settings.v1')) || {};
+        theme = s.theme || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+      } catch (e) { /* storage unavailable */ }
+      theme = theme === 'light' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', theme);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', theme === 'light' ? '#f6f3ec' : '#070814');
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar" id="topbar">
+      <a class="brand" href="../" title="All games">
+        <span class="logo" aria-hidden="true"></span>
+        <h1>Neon <span>Muncher</span></h1>
+      </a>
+      <div class="hud">
+        <div class="stat"><label>Score</label><b id="score">0</b></div>
+        <div class="stat"><label>Best</label><b id="best">0</b></div>
+        <div class="stat"><label>Level</label><b id="level">1</b></div>
+        <div class="stat heat-stat">
+          <label>Heat</label>
+          <b id="heatLabel">0%</b>
+          <div class="heat"><i id="heatFill"></i></div>
+        </div>
+        <div class="stat lives-stat"><label>Lives</label><div id="lives" class="lives"></div></div>
+      </div>
+      <div class="actions">
+        <button id="btnTheme" class="icon-btn" type="button" title="Light / dark theme (T)" aria-label="Toggle theme">
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a.6.6 0 0 0-.8-.7A9.5 9.5 0 1 0 21.2 15.4a.6.6 0 0 0-.7-.8z"/></svg>
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.8v2.6M12 19.6v2.6M4.8 4.8l1.8 1.8M17.4 17.4l1.8 1.8M1.8 12h2.6M19.6 12h2.6M4.8 19.2l1.8-1.8M17.4 6.6l1.8-1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <button id="btnPause" class="icon-btn" type="button" title="Pause" aria-label="Pause">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>
+        </button>
+        <button id="btnMute" class="icon-btn" type="button" title="Sound" aria-label="Toggle sound" aria-pressed="false">
+          <svg class="i-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.4 3.6a.8.8 0 0 0 1.3-.6V5.5a.8.8 0 0 0-1.3-.6L8 8.5H5a1 1 0 0 0-1 1z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="i-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.4 3.6a.8.8 0 0 0 1.3-.6V5.5a.8.8 0 0 0-1.3-.6L8 8.5H5a1 1 0 0 0-1 1z"/><path d="M17 9.5l5 5M22 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="mode-bar">
+      <button id="btnConsole" class="mode-switch" type="button" role="switch" aria-pressed="false" aria-label="Switch between normal and console mode">
+        <span class="mode-knob" id="modeKnob">Normal mode</span>
+      </button>
+    </div>
+
+    <main class="layout">
+      <section id="stage" class="stage">
+        <div id="boardWrap" class="board-wrap">
+          <canvas id="game" aria-label="Neon Muncher maze"></canvas>
+          <div id="mazeName" class="maze-chip">Lantern Yard</div>
+          <div id="floaters" class="floaters" aria-hidden="true"></div>
+          <div id="banner" class="banner" aria-live="polite">
+            <b id="bannerTitle"></b>
+            <span id="bannerSub"></span>
+          </div>
+          <div id="overlay" class="overlay show">
+            <div class="screen" data-screen="menu">
+              <p class="eyebrow">Maze chase</p>
+              <div class="title-art">NEON<span>MUNCHER</span></div>
+              <p class="tagline">Four different minds are in the maze with you. Eat every light. One pellet flips the hunt.</p>
+              <button class="btn primary" type="button" data-action="start">Play</button>
+              <div class="howto">
+                <div class="desk-only"><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to steer</div>
+                <div class="desk-only">Or move the mouse: the muncher turns toward the cursor. Click the maze to start.</div>
+                <div class="desk-only"><kbd>Space</kbd> pause &middot; <kbd>T</kbd> theme &middot; <kbd>M</kbd> mute</div>
+                <div class="touch-only">Swipe the maze to steer, or use the pad</div>
+                <div class="touch-only">Scroll down for speed and difficulty</div>
+              </div>
+            </div>
+            <div class="screen hidden" data-screen="paused">
+              <h2>Paused</h2>
+              <p class="muted">The ghosts will hold still.</p>
+              <div class="btn-row">
+                <button class="btn primary" type="button" data-action="resume">Resume</button>
+                <button class="btn ghost" type="button" data-action="start">Restart</button>
+              </div>
+            </div>
+            <div class="screen hidden" data-screen="over">
+              <div id="newRecord" class="badge hidden">New best</div>
+              <h2>Run over</h2>
+              <p id="deathCause" class="muted"></p>
+              <div class="results">
+                <div><label>Score</label><b id="finalScore">0</b></div>
+                <div><label>Best</label><b id="finalBest">0</b></div>
+                <div><label>Level</label><b id="finalLevel">1</b></div>
+              </div>
+              <button class="btn primary" type="button" data-action="start">Play again</button>
+            </div>
+          </div>
+        </div>
+        <div id="dpad" class="dpad" aria-label="Direction pad">
+          <button type="button" data-dir="up" aria-label="Up"></button>
+          <button type="button" data-dir="left" aria-label="Left"></button>
+          <button id="btnPad" class="pad-mid" type="button" aria-label="Play">Play</button>
+          <button type="button" data-dir="down" aria-label="Down"></button>
+          <button type="button" data-dir="right" aria-label="Right"></button>
+        </div>
+      </section>
+
+      <aside class="panel panel-left">
+        <section class="card settings">
+          <h2>Tune</h2>
+          <p class="hint">Both start on the second notch, so an easier gear is right there. Every level eases tempo and pressure up together.</p>
+          <div class="setting">
+            <label>Speed</label>
+            <div class="seg" data-setting="speed">
+              <button type="button" data-value="0">Leisure</button>
+              <button type="button" data-value="1" aria-pressed="true">Arcade</button>
+              <button type="button" data-value="2">Brisk</button>
+              <button type="button" data-value="3">Frenzy</button>
+            </div>
+            <div class="meter"><i id="speedFill"></i></div>
+            <div class="readout" id="speedNow">Arcade · ×1.00</div>
+          </div>
+          <div class="setting">
+            <label>Difficulty</label>
+            <div class="seg" data-setting="difficulty">
+              <button type="button" data-value="0">Gentle</button>
+              <button type="button" data-value="1" aria-pressed="true">Tuned</button>
+              <button type="button" data-value="2">Sharp</button>
+              <button type="button" data-value="3">Relentless</button>
+            </div>
+            <div class="meter meter-diff"><i id="diffFill"></i></div>
+            <div class="readout" id="diffNow">Tuned · open maze</div>
+          </div>
+          <div class="setting">
+            <label>Grid <span class="muted">· zoom</span></label>
+            <div class="seg" data-setting="grid">
+              <button type="button" data-value="0">Wide</button>
+              <button type="button" data-value="1" aria-pressed="true">Classic</button>
+              <button type="button" data-value="2">Near</button>
+              <button type="button" data-value="3">Close</button>
+            </div>
+            <div class="readout" id="gridNow">Classic · fills the canvas</div>
+          </div>
+          <div class="setting">
+            <label>Controls</label>
+            <div class="seg" data-setting="control">
+              <button type="button" data-value="both" aria-pressed="true">Both</button>
+              <button type="button" data-value="keys">Keys</button>
+              <button type="button" data-value="mouse">Mouse</button>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <aside class="panel panel-right">
+        <section class="card guide-card">
+          <h2>Who's hunting</h2>
+          <ul id="legend" class="legend"></ul>
+          <hr class="rule" />
+          <h2>In the maze</h2>
+          <ul class="guide">
+            <li><i class="g-dot"></i><div><b>Light</b><span>10 points. Clear them all.</span></div></li>
+            <li><i class="g-power"></i><div><b>Energizer</b><span>They run. Chain doubles: 200, 400, 800, 1600.</span></div></li>
+            <li><i class="g-fruit"></i><div><b>Fruit</b><span>Twice a maze, worth more as you go deeper.</span></div></li>
+            <li><i class="g-shut"></i><div><b>Shutter</b><span>Slams on you and on them. Wait, then slip.</span></div></li>
+            <li><i class="g-ice"></i><div><b>Ice</b><span>Holds your line. Reverse, or ride it out.</span></div></li>
+            <li><i class="g-rift"></i><div><b>Rift</b><span>Throws you across the maze.</span></div></li>
+            <li><i class="g-crush"></i><div><b>Crusher</b><span>Patrols a lane. Don't meet it.</span></div></li>
+            <li><i class="g-phase"></i><div><b>Phase bar</b><span>Blinks solid. Cross in the gap.</span></div></li>
+          </ul>
+          <hr class="rule" />
+          <h2>Why it sticks</h2>
+          <p id="fact" class="fact"></p>
+          <ul id="facts" class="sr">
+            <li>The chase was named for paku-paku, the sound of eating. The round hero started as a pizza with one slice missing.</li>
+            <li>The power pellet was a late idea, borrowed from Popeye's spinach: it flips who is hunting whom.</li>
+            <li>The four pursuers were written as personalities, not one shared brain. One hunts your tile, one cuts you off, one mirrors, one bolts when you get close.</li>
+            <li>They do not pathfind. At each corner they take the exit closest to a target, so a late turn can send them the long way around.</li>
+            <li>Attacks come in waves. They scatter to their corners, then chase again, so the pressure has valleys you can use.</li>
+            <li>The old siren climbs as the maze empties. Heat on this board is that same tightening.</li>
+            <li>A frightened chain doubles each catch. The lights are the quota. The chain is the score.</li>
+            <li>When few lights remain, the lead ghost stops resting and speeds up. That sprint is the classic end-of-maze surge.</li>
+            <li>The original designer wanted the machine to notice beginners and experts and adjust itself. The schedule ran out. The difficulty control is that idea, in your hands.</li>
+            <li>Corners forgive a slightly early turn, the way the arcade did, so a phone swipe can still be precise.</li>
+          </ul>
+        </section>
+
+        <section class="card leaderboard">
+          <div class="card-head">
+            <h2>Leaderboard</h2>
+            <div class="tabs" id="historyTabs">
+              <button type="button" data-tab="top" class="active">Top 5</button>
+              <button type="button" data-tab="recent">Recent</button>
+            </div>
+          </div>
+          <div class="best-row">
+            <div>
+              <label>High score</label>
+              <div id="bestMeta" class="muted small">No games played yet</div>
+            </div>
+            <div id="bestBig" class="best-big">0</div>
+          </div>
+          <ol id="history" class="history"></ol>
+          <div class="card-foot">
+            <span id="gamesPlayed" class="muted small">0 games played</span>
+            <button id="btnClear" class="link" type="button">Clear</button>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+  <script>
+    (function () {
+      var s = { speed: 1, difficulty: 1, control: 'both', grid: 1, console: false, theme: 'dark' };
+      try { Object.assign(s, JSON.parse(localStorage.getItem('neonMuncher.settings.v1')) || {}); } catch (e) {}
+      function mark(name, v) {
+        var root = document.querySelector('[data-setting="' + name + '"]');
+        if (!root) return;
+        var buttons = root.querySelectorAll('button');
+        for (var i = 0; i < buttons.length; i++) buttons[i].setAttribute('aria-pressed', i === (v | 0) ? 'true' : 'false');
+      }
+      function markValue(name, v) {
+        var root = document.querySelector('[data-setting="' + name + '"]');
+        if (!root) return;
+        var buttons = root.querySelectorAll('button');
+        for (var i = 0; i < buttons.length; i++) buttons[i].setAttribute('aria-pressed', buttons[i].getAttribute('data-value') === v ? 'true' : 'false');
+      }
+      mark('speed', s.speed);
+      mark('difficulty', s.difficulty);
+      mark('grid', s.grid);
+      markValue('control', s.control === 'keys' || s.control === 'mouse' ? s.control : 'both');
+      var consoleScreen = window.matchMedia('(max-width: 820px), (max-height: 520px)').matches
+        || window.matchMedia('(pointer: coarse) and (min-width: 821px) and (min-height: 521px)').matches;
+      if (s.console && consoleScreen) {
+        document.body.classList.add('is-console');
+        var modeBtn = document.getElementById('btnConsole');
+        var knob = document.getElementById('modeKnob');
+        if (modeBtn) modeBtn.setAttribute('aria-pressed', 'true');
+        if (knob) knob.textContent = 'Console mode';
+      }
+    })();
+  </script>
+  <script src="game.js"></script>
+</body>
+</html>
