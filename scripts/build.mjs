@@ -9,7 +9,7 @@
 // UMAMI_WEBSITE_ID / UMAMI_SRC / UMAMI_DOMAINS configure the analytics tag added to every page.
 // Pass --drafts to also build games whose game.json has "status": "draft".
 
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +25,7 @@ const UMAMI_DOMAINS = process.env.UMAMI_DOMAINS || new URL(SITE_URL).hostname;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RESERVED = new Set(['shared', 'api', 'assets', 'games.json', 'sitemap.xml', 'robots.txt', '404']);
 // Files that describe a game's source but should never be published.
-const SOURCE_ONLY = new Set(['game.json', 'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'node_modules', 'src', 'README.md', '.DS_Store']);
+const SOURCE_ONLY = new Set(['game.json', 'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'node_modules', 'src', 'README.md', '.DS_Store', 'sim.mjs', 'game.mjs']);
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -40,6 +40,7 @@ function loadGames() {
   for (const name of readdirSync(dir).sort()) {
     const folder = join(dir, name);
     if (!statSync(folder).isDirectory()) continue;
+    if (RESERVED.has(name)) continue;
     const manifestPath = join(folder, 'game.json');
     if (!existsSync(manifestPath)) fail(`games/${name} is missing game.json`);
     let g;
@@ -156,6 +157,7 @@ function writeIndexes(live) {
 }
 
 const started = Date.now();
+execFileSync(process.execPath, [join(ROOT, 'scripts', 'bundle-muncher.mjs')], { stdio: 'inherit' });
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
 
