@@ -6,6 +6,8 @@ Free browser games, each served at its own path on one domain:
 | --- | --- |
 | `games.allaboutcs.dev/` | `apps/hub/` (game catalogue) |
 | `games.allaboutcs.dev/neon-serpent/` | `games/neon-serpent/` |
+| `games.allaboutcs.dev/neon-muncher/` | `games/neon-muncher/` |
+| `games.allaboutcs.dev/aurora-sled/` | `games/aurora-sled/` |
 
 ## Structure
 
@@ -16,7 +18,9 @@ games/<slug>/        One folder per game, published at /<slug>/
 packages/shared/     Brand tokens and favicon, published at /shared/
 scripts/build.mjs    Assembles everything into dist/ (what Vercel serves)
 scripts/new-game.mjs Scaffolds a new draft game
-scripts/check.mjs    Syntax-checks all JavaScript
+scripts/check.mjs    Syntax-checks all JavaScript, then runs every scripts/check-*.mjs
+scripts/bundle-games.mjs  Bundles sim.mjs + game.mjs into game.js for games that use them
+docs/next-sprint.md  Researched game ideas queued for the next sprint
 vercel.json          Vercel build, routing and header config
 ```
 
@@ -43,6 +47,7 @@ Rules for every game:
 
 - **Use relative asset paths** (`style.css`, `../shared/tokens.css`). Pages are served at `/<slug>/` with a trailing slash, so relative paths resolve inside the game's folder.
 - **Prefix localStorage keys** with the game name (for example `neonSerpent.`). All games share one origin and its storage.
+- **Testable game logic** (optional): put pure rules in `sim.mjs` and the browser code in `game.mjs`, importing only from `./sim.mjs`. `npm run check` and the build generate `game.js` from them, and a `scripts/check-<slug>.mjs` can test `sim.mjs` in Node. Commit the generated `game.js`.
 - **Games with a bundler** (Vite, Phaser and so on): set `"build": "npm ci && npm run build"` and `"outDir": "dist"` in `game.json`, and configure the bundler's base path as `/<slug>/`.
 
 ## Deploying to Vercel
@@ -62,7 +67,8 @@ The build adds the [Umami](https://analytics.allaboutcs.dev) tracker to every pu
 - Custom events:
   - `open-game`: a hub card was clicked (`game`).
   - `game-start`: a run began (`game` plus settings).
-  - `game-over`: a run ended (`game`, `score`, `level`, `length`, `cause` plus settings).
+  - `game-over`: a run ended (`game`, `score`, `level`, `length`, `cause` plus settings; Aurora Sled sends `distance`, `fish`, `perfects`).
+  - `upgrade`: an Aurora Sled upgrade was bought (`id`, `level`).
 
   To add events in a game, use the `track()` helper from the scaffold.
 

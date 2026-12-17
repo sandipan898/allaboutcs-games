@@ -1,0 +1,11 @@
+{
+  "slug": "aurora-sled",
+  "title": "Aurora Sled",
+  "tagline": "Hold to dive, let go to fly. Chain perfect landings and outrun the avalanche.",
+  "tags": ["Arcade", "One-tap", "Endless"],
+  "controls": ["Keyboard", "Mouse", "Touch"],
+  "accent": ["#2ee6a6", "#ff3ea5"],
+  "cover": "cover.jpg",
+  "status": "live",
+  "added": "2026-12-17"
+}
