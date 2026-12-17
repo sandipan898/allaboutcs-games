@@ -1,8 +1,8 @@
 {
   "slug": "aurora-sled",
   "title": "Aurora Sled",
-  "tagline": "Hold to dive, let go to fly. Chain perfect landings and outrun the avalanche.",
-  "tags": ["Arcade", "One-tap", "Endless"],
+  "tagline": "Jump, slide and double jump down endless neon slopes. Outrun the avalanche.",
+  "tags": ["Arcade", "Runner", "Endless"],
   "controls": ["Keyboard", "Mouse", "Touch"],
   "accent": ["#2ee6a6", "#ff3ea5"],
   "cover": "cover.jpg",

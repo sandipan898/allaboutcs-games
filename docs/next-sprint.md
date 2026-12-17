@@ -1,6 +1,6 @@
 # Next sprint: game ideas and follow-ups
 
-Researched in December 2026. This sprint shipped **Aurora Sled** (`games/aurora-sled/`), a one-tap sledding game modelled on the year's biggest Android arcade hit, Sled Surfers. This document queues the other researched ideas so the next sprint can pick them up directly.
+Researched in December 2026. This sprint shipped **Aurora Sled** (`games/aurora-sled/`), an endless snow runner (jump, slide, double jump) in the spirit of Subway Surfers, told side-on. This document queues the other researched ideas so the next sprint can pick them up directly.
 
 ## What the research says
 
@@ -54,14 +54,14 @@ Size is the amount of new code: **S** reuses an existing simulation or renderer,
 
 - **Why:** Stickman Hook is #3 on Poki with about 8M votes, and it's one-tap.
 - **Loop:** tap to grab the nearest hook, let go to fling, and reach the finish. Physics is a pendulum plus a ballistic arc.
-- **Builds on:** Aurora Sled's air physics (gravity, drag, "perfect" release timing) and its camera.
+- **Builds on:** Aurora Sled's fixed-step jump physics and its speed-scaled camera.
 - **Risks:** needs level design or careful procedural hook placement.
 
 ### 5. Stunt bike (Moto X3M / Drive Mad style): size M
 
 - **Why:** both are in Poki's top 10, and physics stunt driving is evergreen on portals and Android.
 - **Loop:** throttle and lean through obstacle tracks, with flips for time bonuses. Uses three-star levels.
-- **Builds on:** Aurora Sled's seeded terrain and ground contact, upgraded to a two-wheel rigid body.
+- **Builds on:** Aurora Sled's seeded rolling terrain (`groundAt` gives height and slope), upgraded to a two-wheel rigid body.
 - **Risks:** rigid-body tuning is the hard part, so keep it to two circles joined by a spring.
 
 ### 6. Ragdoll duel (Ragdoll Archers style): size L
@@ -77,17 +77,17 @@ Ordered by expected impact for the effort involved.
 1. **Daily slope.** One shared seed per day (the date as the seed), with a separate best for it. It's a reason to come back each day without punishing missed days.
 2. **Ghost of your best run.** Record inputs per step; the sim is deterministic, so replaying the seed and inputs redraws the run. Show it as a translucent penguin.
 3. **Share card.** Use the Web Share API on Android to share "I sledded 2,431 m in Crystal Pass" with a canvas snapshot. Fall back to copying a link on desktop.
-4. **Cosmetics.** Scarves, sleds and trail colours bought with fish, giving the bank something to fill once upgrades max out (about 27,600 fish in total).
-5. **Missions.** Three rotating goals, such as "land 5 perfects in one run" or "reach Ember Ridge". Each pays fish, which gives runs a goal beyond distance.
-6. **Tune from data.** Use Umami `game-over` distances. If the median first run is under about 300 m, ease the first hills (`ease` in `extendTerrain`) or slow the early avalanche (`avalancheTarget`).
-7. **Landscape on phones.** It already works; check the HUD and power meter on short landscape screens such as a 740×360 viewport.
+4. **Cosmetics.** Scarves, sleds and trail colours bought with fish, giving the bank something to fill once the four riders and upgrades are bought.
+5. **Missions.** Three rotating goals, such as "slide under 5 skuas in one run" or "reach Ember Ridge". Each pays fish, which gives runs a goal beyond distance.
+6. **Tune from data.** Use Umami `game-over` distances. If the median first run is under about 300 m, lower `start` or `density` for Normal in `DIFFICULTIES`, or push the first patterns further out.
+7. **Landscape on phones.** It already works; check the HUD and power-up badges on short landscape screens such as a 740×360 viewport.
 
 ## Hub-wide improvements
 
 - **Installable PWA.** Add a web manifest and a small service worker that caches each game's files. On Android this gives "Add to Home screen" and offline play, with no app store needed.
 - **Distribution beyond our domain.** YouTube Playables, Poki, CrazyGames and Telegram Mini Apps all take HTML5 builds. Each game is already a standalone folder, so a per-portal SDK wrapper is the main work.
 - **Distinct names.** At least four other web games are called "Neon Serpent", one in JeuxPixel's top 10. Search the name before shipping a new game, and consider renaming Neon Serpent for search reasons.
-- **Haptics everywhere.** Aurora Sled calls `navigator.vibrate` for perfects, rocks and game over. A shared `packages/shared/feel.js` (vibrate, screen shake, popups) would keep this consistent across games.
+- **Haptics everywhere.** Aurora Sled calls `navigator.vibrate` for gold fish, trips and game over. A shared `packages/shared/feel.js` (vibrate, screen shake, popups) would keep this consistent across games.
 - **Global best board.** A small serverless endpoint (Vercel Functions plus a KV or Postgres store) for top distances per day. It needs basic anti-cheat: replay-verify submitted input logs against the deterministic sim.
 
 ## Suggested next sprint

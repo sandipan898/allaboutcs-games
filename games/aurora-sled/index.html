@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#060b2a" />
-  <title>Aurora Sled — One-Tap Sledding Game</title>
-  <meta name="description" content="Aurora Sled: sling a penguin down endless neon hills. Hold to dive, let go to fly, chain perfect landings and outrun the avalanche. One button, free in your browser on phone or desktop." />
+  <title>Aurora Sled — Endless Snow Runner Game</title>
+  <meta name="description" content="Aurora Sled: an endless snow runner. Swipe or press up to jump, down to slide, double jump ice walls and outrun the avalanche. Unlock a puffin, fox and polar bear. Free in your browser on phone or desktop." />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Aurora Sled — One-Tap Sledding Game" />
-  <meta property="og:description" content="Hold to dive, let go to fly. Chain perfect landings and outrun the avalanche." />
+  <meta property="og:title" content="Aurora Sled — Endless Snow Runner Game" />
+  <meta property="og:description" content="Jump, slide and double jump down endless neon slopes. Outrun the avalanche." />
   <meta name="twitter:card" content="summary" />
   <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="style.css" />
@@ -21,7 +21,7 @@
         <h1>Aurora <span>Sled</span></h1>
       </a>
       <div class="hud">
-        <div class="stat"><label>Distance</label><b id="dist">0 m</b></div>
+        <div class="stat"><label>Dist<span class="wide-label">ance</span></label><b id="dist">0 m</b></div>
         <div class="stat"><label>Best</label><b id="best">0 m</b></div>
         <div class="stat"><label>Fish</label><b id="fish">0</b></div>
         <div class="stat wide-only"><label>Speed</label><b id="speed">0 km/h</b></div>
@@ -38,20 +38,33 @@
     </header>
 
     <main id="boardWrap" class="board-wrap">
-      <canvas id="game" aria-label="Aurora Sled: hold anywhere to dive, let go to fly"></canvas>
+      <canvas id="game" aria-label="Aurora Sled: swipe up or tap to jump, swipe down to slide"></canvas>
       <div id="banner" class="banner" aria-live="polite"><b id="bannerTitle"></b><span id="bannerSub"></span></div>
 
       <div id="overlay" class="overlay show">
         <div class="screen" data-screen="menu">
-          <p class="eyebrow">One-tap sledding</p>
+          <p class="eyebrow">Endless snow runner</p>
           <div class="title-art">AURORA<span>SLED</span></div>
-          <p class="tagline">Sling the penguin. <b>Hold</b> to dive down the slopes, <b>let go</b> to fly over the crests. Land on a downslope for a perfect. Three in a row starts a rush. Don't let the avalanche catch you.</p>
+          <p class="tagline"><b>Jump</b> rocks and crevasses, <b>slide</b> under skuas and icicles, and <b>double jump</b> the ice walls. Grab fish, wings and magnets, unlock new riders, and don't let the avalanche catch you.</p>
+          <div id="diffPicker" class="diff-picker" role="group" aria-label="Difficulty"></div>
           <button class="btn primary" type="button" data-action="start">Sled!</button>
           <p id="menuStats" class="muted small"></p>
           <div class="howto">
-            <span class="desk-only"><kbd>Space</kbd> / click: launch &amp; hold to dive &middot; <kbd>P</kbd> pause &middot; <kbd>M</kbd> mute</span>
-            <span class="touch-only">Tap to launch &middot; press and hold anywhere to dive</span>
+            <span class="touch-only">Swipe up or tap to jump &middot; swipe down to slide &middot; jump again in the air to double jump</span>
           </div>
+          <div class="controls desk-only" aria-label="Keyboard controls">
+            <div><span class="keys"><kbd>&uarr;</kbd><kbd>W</kbd><kbd>Space</kbd></span>Jump (again in the air to double jump)</div>
+            <div><span class="keys"><kbd>&darr;</kbd><kbd>S</kbd></span>Slide (in the air: slam down)</div>
+            <div><span class="keys"><kbd>&larr;</kbd><kbd>&rarr;</kbd></span>Pick difficulty</div>
+            <div><span class="keys"><kbd>Enter</kbd></span>Start or sled again</div>
+            <div><span class="keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></span>Buy upgrades</div>
+            <div><span class="keys"><kbd>P</kbd><kbd>Esc</kbd></span>Pause or resume</div>
+            <div><span class="keys"><kbd>R</kbd></span>Restart</div>
+            <div><span class="keys"><kbd>M</kbd></span>Sound on or off</div>
+            <div><span class="keys"><kbd>Q</kbd></span>Back to menu</div>
+            <div><span class="keys"><kbd>Click</kbd></span>Left jumps, right slides</div>
+          </div>
+          <div id="legend" class="legend"></div>
           <div class="shop" data-shop></div>
         </div>
 
@@ -61,7 +74,9 @@
           <div class="btn-row">
             <button class="btn primary" type="button" data-action="resume">Resume</button>
             <button class="btn ghost" type="button" data-action="start">Restart</button>
+            <button class="btn ghost" type="button" data-action="menu">Menu</button>
           </div>
+          <p class="muted small desk-only"><kbd>Space</kbd> / <kbd>Enter</kbd> / <kbd>P</kbd> resume &middot; <kbd>R</kbd> restart &middot; <kbd>Q</kbd> menu &middot; <kbd>M</kbd> sound</p>
         </div>
 
         <div class="screen hidden" data-screen="over">
@@ -71,7 +86,7 @@
           <div class="results">
             <div><label>Distance</label><b id="finalDist">0 m</b></div>
             <div><label>Best</label><b id="finalBest">0 m</b></div>
-            <div><label>Perfects</label><b id="finalPerfects">0</b></div>
+            <div><label>Dodged</label><b id="finalDodged">0</b></div>
             <div class="gold"><label>Fish earned</label><b id="finalFish">+0</b></div>
           </div>
           <p id="payout" class="muted small"></p>
@@ -79,6 +94,7 @@
             <button class="btn primary" type="button" data-action="start">Sled again</button>
             <button class="btn ghost" type="button" data-action="menu">Menu</button>
           </div>
+          <p class="muted small desk-only"><kbd>Enter</kbd> sled again &middot; <kbd>&larr;</kbd><kbd>&rarr;</kbd> difficulty &middot; <kbd>1</kbd>&ndash;<kbd>4</kbd> buy upgrades &middot; <kbd>Q</kbd> menu</p>
           <div class="shop" data-shop></div>
         </div>
       </div>

@@ -67,8 +67,9 @@ The build adds the [Umami](https://analytics.allaboutcs.dev) tracker to every pu
 - Custom events:
   - `open-game`: a hub card was clicked (`game`).
   - `game-start`: a run began (`game` plus settings).
-  - `game-over`: a run ended (`game`, `score`, `level`, `length`, `cause` plus settings; Aurora Sled sends `distance`, `fish`, `perfects`).
+  - `game-over`: a run ended (`game`, `score`, `level`, `length`, `cause` plus settings; Aurora Sled sends `distance`, `fish`, `difficulty`, `character`).
   - `upgrade`: an Aurora Sled upgrade was bought (`id`, `level`).
+  - `character`: an Aurora Sled character was unlocked (`id`).
 
   To add events in a game, use the `track()` helper from the scaffold.
 
