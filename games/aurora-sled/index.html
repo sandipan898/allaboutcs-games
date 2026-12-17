@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#060b2a" />
+  <title>Aurora Sled — One-Tap Sledding Game</title>
+  <meta name="description" content="Aurora Sled: sling a penguin down endless neon hills. Hold to dive, let go to fly, chain perfect landings and outrun the avalanche. One button, free in your browser on phone or desktop." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Aurora Sled — One-Tap Sledding Game" />
+  <meta property="og:description" content="Hold to dive, let go to fly. Chain perfect landings and outrun the avalanche." />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="../" title="All games">
+        <span class="logo" aria-hidden="true"></span>
+        <h1>Aurora <span>Sled</span></h1>
+      </a>
+      <div class="hud">
+        <div class="stat"><label>Distance</label><b id="dist">0 m</b></div>
+        <div class="stat"><label>Best</label><b id="best">0 m</b></div>
+        <div class="stat"><label>Fish</label><b id="fish">0</b></div>
+        <div class="stat wide-only"><label>Speed</label><b id="speed">0 km/h</b></div>
+      </div>
+      <div class="actions">
+        <button id="btnPause" class="icon-btn" type="button" title="Pause (P)" aria-label="Pause">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>
+        </button>
+        <button id="btnMute" class="icon-btn" type="button" title="Sound (M)" aria-label="Mute sound" aria-pressed="false">
+          <svg class="i-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.4 3.6a.8.8 0 0 0 1.3-.6V5.5a.8.8 0 0 0-1.3-.6L8 8.5H5a1 1 0 0 0-1 1z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="i-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.4 3.6a.8.8 0 0 0 1.3-.6V5.5a.8.8 0 0 0-1.3-.6L8 8.5H5a1 1 0 0 0-1 1z"/><path d="M17 9.5l5 5M22 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="boardWrap" class="board-wrap">
+      <canvas id="game" aria-label="Aurora Sled: hold anywhere to dive, let go to fly"></canvas>
+      <div id="banner" class="banner" aria-live="polite"><b id="bannerTitle"></b><span id="bannerSub"></span></div>
+
+      <div id="overlay" class="overlay show">
+        <div class="screen" data-screen="menu">
+          <p class="eyebrow">One-tap sledding</p>
+          <div class="title-art">AURORA<span>SLED</span></div>
+          <p class="tagline">Sling the penguin. <b>Hold</b> to dive down the slopes, <b>let go</b> to fly over the crests. Land on a downslope for a perfect. Three in a row starts a rush. Don't let the avalanche catch you.</p>
+          <button class="btn primary" type="button" data-action="start">Sled!</button>
+          <p id="menuStats" class="muted small"></p>
+          <div class="howto">
+            <span class="desk-only"><kbd>Space</kbd> / click: launch &amp; hold to dive &middot; <kbd>P</kbd> pause &middot; <kbd>M</kbd> mute</span>
+            <span class="touch-only">Tap to launch &middot; press and hold anywhere to dive</span>
+          </div>
+          <div class="shop" data-shop></div>
+        </div>
+
+        <div class="screen hidden" data-screen="paused">
+          <h2>Paused</h2>
+          <p class="muted">The avalanche is holding its breath.</p>
+          <div class="btn-row">
+            <button class="btn primary" type="button" data-action="resume">Resume</button>
+            <button class="btn ghost" type="button" data-action="start">Restart</button>
+          </div>
+        </div>
+
+        <div class="screen hidden" data-screen="over">
+          <div id="newRecord" class="badge hidden">New best distance!</div>
+          <h2>Buried in snow</h2>
+          <p id="cause" class="muted"></p>
+          <div class="results">
+            <div><label>Distance</label><b id="finalDist">0 m</b></div>
+            <div><label>Best</label><b id="finalBest">0 m</b></div>
+            <div><label>Perfects</label><b id="finalPerfects">0</b></div>
+            <div class="gold"><label>Fish earned</label><b id="finalFish">+0</b></div>
+          </div>
+          <p id="payout" class="muted small"></p>
+          <div class="btn-row">
+            <button class="btn primary" type="button" data-action="start">Sled again</button>
+            <button class="btn ghost" type="button" data-action="menu">Menu</button>
+          </div>
+          <div class="shop" data-shop></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
