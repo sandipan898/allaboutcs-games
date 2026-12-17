@@ -16,7 +16,7 @@ function* jsFiles(dir) {
   }
 }
 
-execFileSync(process.execPath, [join(ROOT, 'scripts', 'bundle-muncher.mjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, [join(ROOT, 'scripts', 'bundle-games.mjs')], { stdio: 'inherit' });
 
 let count = 0;
 for (const file of jsFiles(ROOT)) {
@@ -29,4 +29,6 @@ for (const file of jsFiles(ROOT)) {
   }
 }
 console.log(`\u2714 ${count} JavaScript file(s) passed syntax check`);
-execFileSync(process.execPath, [join(ROOT, 'scripts', 'check-muncher.mjs')], { stdio: 'inherit' });
+for (const name of readdirSync(join(ROOT, 'scripts')).sort()) {
+  if (/^check-.+\.mjs$/.test(name)) execFileSync(process.execPath, [join(ROOT, 'scripts', name)], { stdio: 'inherit' });
+}
