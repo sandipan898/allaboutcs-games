@@ -157,7 +157,7 @@ function writeIndexes(live) {
 }
 
 const started = Date.now();
-execFileSync(process.execPath, [join(ROOT, 'scripts', 'bundle-muncher.mjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, [join(ROOT, 'scripts', 'bundle-games.mjs')], { stdio: 'inherit' });
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
 
