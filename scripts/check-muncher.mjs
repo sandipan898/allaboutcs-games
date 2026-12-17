@@ -109,6 +109,17 @@ step(clear, 1 / 60, null);
 assert(clear.mode === 'clearing', 'clearing the maze');
 pump(clear, 1.5, null);
 assert(clear.level === 2, 'advanced to level 2, got ' + clear.level);
+assert(clear.lives === 3, 'a new level starts with three lives, got ' + clear.lives);
+const bonus = createMatch();
+begin(bonus);
+bonus.mode = 'playing';
+bonus.eatenLevel = Math.ceil(bonus.pelletTotal * 0.11);
+bonus.pelletLeft = bonus.pelletTotal;
+step(bonus, 1 / 60, null);
+assert(bonus.bonuses.some((item) => item.active), 'a bonus appears as the maze is eaten');
+bonus.lives = 1;
+loadLevel(bonus, 3, true);
+assert(bonus.lives === 3 && bonus.bonusSpawned === 0, 'the next maze restores three lives and clears bonuses');
 assert(clear.speedTo > speed1, 'level 2 is faster');
 assert(/shutter/i.test(clear.blurb), 'level 2 explains shutters');
 

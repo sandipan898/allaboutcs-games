@@ -447,10 +447,25 @@ void main(){
     float body=length(p)-0.72;
     float bite=mouth-abs(ang);
     float pac=max(body, bite);
-    float disc=body;
-    if(disc<0.0 && pac>0.0) col=vec3(0.85,0.28,0.08);
     d=pac;
-    col+=vec3(1.0,0.95,0.7)*smoothstep(0.45,0.0,length(p-vec2(-0.18,0.28)))*0.5;
+    float ca=cos(v_aux);
+    float sa=sin(v_aux);
+    vec2 faceDir=vec2(ca, -sa);
+    vec2 upDir=vec2(sa, ca);
+    vec2 eyeC=faceDir*-0.12+upDir*0.22;
+    vec2 pupilAt=eyeC+faceDir*0.07;
+    float munchEye=length(p-eyeC)-0.2;
+    float munchPupil=length(p-pupilAt)-0.09;
+    float munchGlint=length(p-eyeC-upDir*0.06+faceDir*0.02)-0.045;
+    float cheek=length(p-(eyeC+faceDir*0.28))-0.09;
+    col=mix(vec3(1.0,0.9,0.22), vec3(1.0,0.55,0.02), smoothstep(-0.35,0.7,dot(p,faceDir)));
+    col=mix(col, vec3(1.0,0.98,0.72), smoothstep(0.02,-0.16,body)*0.7);
+    if(body<0.0 && pac>0.0) col=mix(vec3(0.45,0.05,0.1), vec3(1.0,0.42,0.16), smoothstep(mouth,0.0,abs(ang)));
+    if(cheek<0.0 && pac<0.0) col=mix(col, vec3(1.0,0.42,0.32), 0.8);
+    if(munchEye<0.0 && pac<0.0) col=vec3(0.98,0.99,1.0);
+    if(munchPupil<0.0 && pac<0.0) col=vec3(0.14,0.07,0.16);
+    if(munchGlint<0.0 && munchEye<0.0 && pac<0.0) col=vec3(1.0);
+    extra=0.28;
   } else if(kind<4.5){
     vec2 q=p;
     float wave=-0.58+0.1*sin(q.x*9.0+u_time*8.0+v_aux2);
@@ -742,6 +757,16 @@ class View {
         ctx.moveTo(cx, cy);
         ctx.arc(cx, cy, rad, aux + mouth, aux + Math.PI * 2 - mouth);
         ctx.fill();
+        const ex = cx - Math.cos(aux) * rad * 0.22 + Math.sin(aux) * rad * 0.2;
+        const ey = cy - Math.sin(aux) * rad * 0.22 - Math.cos(aux) * rad * 0.2;
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(ex, ey, rad * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1a1208';
+        ctx.beginPath();
+        ctx.arc(ex + Math.cos(aux) * rad * 0.05, ey + Math.sin(aux) * rad * 0.05, rad * 0.07, 0, Math.PI * 2);
+        ctx.fill();
       } else if (kind > 2.5 && kind < 5.5) {
         ctx.arc(cx, cy - rad * 0.05, rad * 0.85, Math.PI, 0);
         ctx.lineTo(cx + rad * 0.85, cy + rad * 0.7);
@@ -834,11 +859,13 @@ function buildSprites(view, alpha) {
       if (s.amount > 0.03) view.push(s.x + 0.5, s.y + 0.5, 1.05, 7, s.amount, 0, 0.6, 0.9, 1);
     }
   }
-  if (state.fruit && state.fruit.active) {
-    const f = state.fruit;
-    const bob = Math.sin(state.time * 4) * 0.06;
+  const bonuses = state.bonuses || (state.fruit && state.fruit.active ? [state.fruit] : []);
+  for (let i = 0; i < bonuses.length; i++) {
+    const f = bonuses[i];
+    if (!f.active) continue;
+    const bob = Math.sin(state.time * 4 + i) * 0.06;
     const rgb = FRUIT_RGB[f.glyph] || FRUIT_RGB[0];
-    view.push(f.x, f.y + bob, 1.15, 6, f.glyph, 0, rgb[0], rgb[1], rgb[2]);
+    view.push(f.x, f.y + bob, 1.2, 6, f.glyph, 0, rgb[0], rgb[1], rgb[2]);
   }
   if (hazards.crusher) {
     for (const c of state.crushers) {
@@ -867,7 +894,7 @@ function buildSprites(view, alpha) {
     const face = p.facing || LEFT;
     const ang = Math.atan2(face.y, face.x);
     let mouth = 0.08 + 0.55 * Math.abs(Math.sin(p.chomp));
-    let size = 1.38;
+    let size = 1.5;
     if (state.mode === 'dying') {
       const t = 1 - state.timer / state.timerMax;
       mouth = mouth + (1.15 - mouth) * t;

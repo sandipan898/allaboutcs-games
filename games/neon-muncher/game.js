@@ -717,8 +717,10 @@ function loadLevel(state, level, ready) {
   state.doorY = maze.doorY;
   state.eatenLife = 0;
   state.eatenLevel = 0;
-  state.fruit = { active: false, life: 0, ...fruitFor(level), x: maze.fruit.x, y: maze.fruit.y };
-  state.fruitSpawned = 0;
+  state.lives = 3;
+  state.bonuses = [];
+  state.bonusSpawned = 0;
+  state.fruit = null;
   state.clean = true;
   state.elroy = 0;
   state.hazards = hazardFlags(level, state.diffIndex);
@@ -736,10 +738,6 @@ function loadLevel(state, level, ready) {
     state.timer = state.timerMax;
     state.blurb = blurbFor(level, state.diffIndex);
   }
-}
-
-function fruitFor(level) {
-  return FRUITS[Math.min(Math.max(level, 1) - 1, FRUITS.length - 1)];
 }
 
 function createMatch(opts = {}) {
@@ -1291,36 +1289,72 @@ function eatTile(state, p) {
   }
 }
 
+const BONUS_MARKS = [0.1, 0.24, 0.4, 0.56, 0.74];
+
+function liveBonuses(state) {
+  if (!state.bonuses) state.bonuses = [];
+  return state.bonuses;
+}
+
+function pickBonusTile(state) {
+  const spots = [];
+  const p = state.player;
+  for (let y = 1; y < ROWS - 1; y++) {
+    for (let x = 1; x < COLS - 1; x++) {
+      const b = state.base[idx(x, y)];
+      if (b !== TILE.FLOOR && b !== TILE.ICE && b !== TILE.TUNNEL) continue;
+      if (nearHouse(x, y)) continue;
+      const dx = x + 0.5 - p.x;
+      const dy = y + 0.5 - p.y;
+      if (dx * dx + dy * dy < 12) continue;
+      const taken = liveBonuses(state).some((bonus) => bonus.active && Math.abs(bonus.x - (x + 0.5)) < 1.2 && Math.abs(bonus.y - (y + 0.5)) < 1.2);
+      if (taken) continue;
+      spots.push({ x: x + 0.5, y: y + 0.5 });
+    }
+  }
+  if (!spots.length) return state.fruitPos || { x: 14, y: 17.5 };
+  return spots[Math.floor(rand(state) * spots.length)];
+}
+
 function maybeSpawnFruit(state) {
-  if (state.fruitSpawned >= 2 || state.fruit.active) return;
-  const need = state.fruitSpawned === 0 ? 0.28 : 0.62;
+  const list = liveBonuses(state);
+  for (let i = list.length - 1; i >= 0; i--) if (!list[i].active) list.splice(i, 1);
+  if (state.bonusSpawned >= BONUS_MARKS.length || list.length >= 2) return;
+  const need = BONUS_MARKS[state.bonusSpawned];
   if (state.eatenLevel < state.pelletTotal * need) return;
-  const spec = fruitFor(state.level);
-  state.fruitSpawned++;
-  state.fruit.active = true;
-  state.fruit.life = 9;
-  state.fruit.name = spec.name;
-  state.fruit.points = spec.points;
-  state.fruit.glyph = spec.glyph;
-  state.fruit.x = state.fruitPos.x;
-  state.fruit.y = state.fruitPos.y;
+  const spec = FRUITS[(state.level - 1 + state.bonusSpawned) % FRUITS.length];
+  const pos = pickBonusTile(state);
+  state.bonusSpawned++;
+  const bonus = {
+    active: true,
+    life: 8,
+    name: spec.name,
+    points: spec.points,
+    glyph: spec.glyph,
+    x: pos.x,
+    y: pos.y,
+  };
+  list.push(bonus);
+  state.fruit = bonus;
   state.events.push({ type: 'fruit-on', name: spec.name });
 }
 
 function tickFruit(state, dt) {
-  const f = state.fruit;
-  if (!f || !f.active) return;
-  f.life -= dt;
-  if (f.life <= 0) f.active = false;
+  for (const bonus of liveBonuses(state)) {
+    if (!bonus.active) continue;
+    bonus.life -= dt;
+    if (bonus.life <= 0) bonus.active = false;
+  }
 }
 
 function eatFruit(state, p) {
-  const f = state.fruit;
-  if (!f || !f.active) return;
-  if (Math.abs(p.x - f.x) < 0.75 && Math.abs(p.y - f.y) < 0.8) {
-    f.active = false;
-    addScore(state, f.points);
-    state.events.push({ type: 'fruit', x: f.x, y: f.y, points: f.points, name: f.name });
+  for (const bonus of liveBonuses(state)) {
+    if (!bonus.active) continue;
+    if (Math.abs(p.x - bonus.x) < 0.75 && Math.abs(p.y - bonus.y) < 0.8) {
+      bonus.active = false;
+      addScore(state, bonus.points);
+      state.events.push({ type: 'fruit', x: bonus.x, y: bonus.y, points: bonus.points, name: bonus.name });
+    }
   }
 }
 
@@ -1394,7 +1428,8 @@ function respawn(state) {
   state.player.mercy = 1.25;
   state.eatenLife = 0;
   resetPhases(state);
-  if (state.fruit) state.fruit.active = false;
+  state.bonuses = [];
+  state.fruit = null;
   state.mode = 'ready';
   state.timerMax = 0.72;
   state.timer = state.timerMax;
@@ -1899,10 +1934,25 @@ void main(){
     float body=length(p)-0.72;
     float bite=mouth-abs(ang);
     float pac=max(body, bite);
-    float disc=body;
-    if(disc<0.0 && pac>0.0) col=vec3(0.85,0.28,0.08);
     d=pac;
-    col+=vec3(1.0,0.95,0.7)*smoothstep(0.45,0.0,length(p-vec2(-0.18,0.28)))*0.5;
+    float ca=cos(v_aux);
+    float sa=sin(v_aux);
+    vec2 faceDir=vec2(ca, -sa);
+    vec2 upDir=vec2(sa, ca);
+    vec2 eyeC=faceDir*-0.12+upDir*0.22;
+    vec2 pupilAt=eyeC+faceDir*0.07;
+    float munchEye=length(p-eyeC)-0.2;
+    float munchPupil=length(p-pupilAt)-0.09;
+    float munchGlint=length(p-eyeC-upDir*0.06+faceDir*0.02)-0.045;
+    float cheek=length(p-(eyeC+faceDir*0.28))-0.09;
+    col=mix(vec3(1.0,0.9,0.22), vec3(1.0,0.55,0.02), smoothstep(-0.35,0.7,dot(p,faceDir)));
+    col=mix(col, vec3(1.0,0.98,0.72), smoothstep(0.02,-0.16,body)*0.7);
+    if(body<0.0 && pac>0.0) col=mix(vec3(0.45,0.05,0.1), vec3(1.0,0.42,0.16), smoothstep(mouth,0.0,abs(ang)));
+    if(cheek<0.0 && pac<0.0) col=mix(col, vec3(1.0,0.42,0.32), 0.8);
+    if(munchEye<0.0 && pac<0.0) col=vec3(0.98,0.99,1.0);
+    if(munchPupil<0.0 && pac<0.0) col=vec3(0.14,0.07,0.16);
+    if(munchGlint<0.0 && munchEye<0.0 && pac<0.0) col=vec3(1.0);
+    extra=0.28;
   } else if(kind<4.5){
     vec2 q=p;
     float wave=-0.58+0.1*sin(q.x*9.0+u_time*8.0+v_aux2);
@@ -2194,6 +2244,16 @@ class View {
         ctx.moveTo(cx, cy);
         ctx.arc(cx, cy, rad, aux + mouth, aux + Math.PI * 2 - mouth);
         ctx.fill();
+        const ex = cx - Math.cos(aux) * rad * 0.22 + Math.sin(aux) * rad * 0.2;
+        const ey = cy - Math.sin(aux) * rad * 0.22 - Math.cos(aux) * rad * 0.2;
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(ex, ey, rad * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1a1208';
+        ctx.beginPath();
+        ctx.arc(ex + Math.cos(aux) * rad * 0.05, ey + Math.sin(aux) * rad * 0.05, rad * 0.07, 0, Math.PI * 2);
+        ctx.fill();
       } else if (kind > 2.5 && kind < 5.5) {
         ctx.arc(cx, cy - rad * 0.05, rad * 0.85, Math.PI, 0);
         ctx.lineTo(cx + rad * 0.85, cy + rad * 0.7);
@@ -2286,11 +2346,13 @@ function buildSprites(view, alpha) {
       if (s.amount > 0.03) view.push(s.x + 0.5, s.y + 0.5, 1.05, 7, s.amount, 0, 0.6, 0.9, 1);
     }
   }
-  if (state.fruit && state.fruit.active) {
-    const f = state.fruit;
-    const bob = Math.sin(state.time * 4) * 0.06;
+  const bonuses = state.bonuses || (state.fruit && state.fruit.active ? [state.fruit] : []);
+  for (let i = 0; i < bonuses.length; i++) {
+    const f = bonuses[i];
+    if (!f.active) continue;
+    const bob = Math.sin(state.time * 4 + i) * 0.06;
     const rgb = FRUIT_RGB[f.glyph] || FRUIT_RGB[0];
-    view.push(f.x, f.y + bob, 1.15, 6, f.glyph, 0, rgb[0], rgb[1], rgb[2]);
+    view.push(f.x, f.y + bob, 1.2, 6, f.glyph, 0, rgb[0], rgb[1], rgb[2]);
   }
   if (hazards.crusher) {
     for (const c of state.crushers) {
@@ -2319,7 +2381,7 @@ function buildSprites(view, alpha) {
     const face = p.facing || LEFT;
     const ang = Math.atan2(face.y, face.x);
     let mouth = 0.08 + 0.55 * Math.abs(Math.sin(p.chomp));
-    let size = 1.38;
+    let size = 1.5;
     if (state.mode === 'dying') {
       const t = 1 - state.timer / state.timerMax;
       mouth = mouth + (1.15 - mouth) * t;
