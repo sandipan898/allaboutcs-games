@@ -380,6 +380,7 @@ export function createEffects(scene, materials) {
       n = Math.ceil(n * Math.min(1, limit / 900));
       for (let i = 0; i < n; i++) emit(x + rnd(spread * 0.4), y + rnd(spread * 0.3), z + rnd(spread * 0.4), rnd(spread), rise * (0.4 + Math.random()), rnd(spread), life * (0.6 + Math.random() * 0.8), grey, grey * 0.97, grey * 0.93, size * (0.6 + Math.random() * 0.7), SMOKE, 0, 1.6);
     },
+    debris,
     chips(x, y, z, nx, ny, nz, n, shade) {
       n = Math.ceil(n * Math.min(1, limit / 900));
       for (let i = 0; i < n; i++) emit(x, y, z, nx * 2.4 * Math.random() + rnd(1.4), ny * 2 + 1 + rnd(1.2), nz * 2.4 * Math.random() + rnd(1.4), 0.4 + Math.random() * 0.4, shade, shade * 0.96, shade * 0.9, 0.01 + Math.random() * 0.018, CHIP, 11, 0.5);

@@ -251,6 +251,16 @@ export async function createView(canvas, gl) {
       gun.update(p, dt, { yaw: look.yaw, pitch: look.pitch, aspect: camera.aspect });
       camera.updateMatrixWorld(true);
     },
+    // The slow walk behind the menu.
+    stroll(t) {
+      const k = 0.5 - 0.5 * Math.cos(t * 0.09);
+      camera.fov = baseFov * 0.86;
+      camera.updateProjectionMatrix();
+      camera.position.set(2.9 + Math.sin(t * 0.21) * 0.5, 1.5 + Math.sin(t * 0.4) * 0.03, 0.4 - k * 8);
+      camera.rotation.set(0.02 + Math.sin(t * 0.17) * 0.03, Math.sin(t * 0.13) * 0.16 - 0.06, 0);
+      gun.group.visible = false;
+      camera.updateMatrixWorld(true);
+    },
     draw(s, dt) {
       renderer.info.reset();
       const t = fx.time.value;
