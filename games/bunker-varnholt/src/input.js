@@ -22,6 +22,8 @@ export function createInput(canvas, on) {
   let dy = 0;
   let padWas = [];
   let locked = false;
+  let touched = false; // this run has had its first touch
+  let onTarget = 0;
   let drag = false;
 
   const api = {
@@ -46,6 +48,7 @@ export function createInput(canvas, on) {
       stick.id = look.id = null;
       stick.x = stick.y = 0;
       touches.clear();
+      touched = false;
       Object.assign(once, { jump: false, reload: false, grenade: false, weapon: null, cycle: 0 });
       document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on'));
       dropStick();
@@ -89,7 +92,9 @@ export function createInput(canvas, on) {
       let auto = false;
       if (touchy && settings.autoFire) {
         const t = aimTarget(s, s.player.weapon === 'shotgun' ? 0.09 : 0.05, api.yaw, api.pitch, s.player.weapon === 'shotgun' ? 9 : 30);
-        auto = !!t && !(t.ref.type === 'warden' && t.ref.open < 0.35);
+        // Wait for a steady aim, so it feels like your shot and never fires before you have moved.
+        onTarget = t && touched ? onTarget + 1 : 0;
+        auto = onTarget > 14 && !(t.ref.type === 'warden' && t.ref.open < 0.35);
       }
       const input = {
         mx, mz, yaw: api.yaw, pitch: api.pitch, magnet,
@@ -161,6 +166,7 @@ export function createInput(canvas, on) {
   const start = (e) => {
     if (!api.active || e.pointerType === 'mouse') return;
     e.preventDefault();
+    touched = true;
     api.setMode('touch');
     const button = e.target.closest?.('#touch button');
     if (button) {

@@ -68,23 +68,31 @@ const PART_FRAG = /* glsl */ `
 varying vec2 vP; varying vec4 vC; varying float vK; flat varying float vType;
 void main() {
   float r = length(vP);
-  vec4 c;
+  vec3 col = vC.rgb;
+  float a, cover;
   if (vType < 0.5) {
-    float a = smoothstep(1.0, 0.2, abs(vP.x)) * smoothstep(1.0, 0.4, abs(vP.y)) * (1.0 - vK * vK);
-    c = vec4(vC.rgb * a, 0.0);
+    a = smoothstep(1.0, 0.2, abs(vP.x)) * smoothstep(1.0, 0.4, abs(vP.y)) * (1.0 - vK * vK);
+    cover = 0.0;
   } else if (vType < 1.5) {
     float n = 0.75 + 0.25 * sin(vP.x * 5.0 + 1.3) * sin(vP.y * 6.0 + vK * 3.0);
-    float a = smoothstep(1.0, 0.1, r) * (1.0 - vK) * smoothstep(0.0, 0.06, vK) * 0.42 * n;
-    c = vec4(vC.rgb * a, a);
+    a = smoothstep(1.0, 0.1, r) * (1.0 - vK) * smoothstep(0.0, 0.06, vK) * 0.42 * n;
+    cover = 1.0;
   } else if (vType < 2.5) {
-    float a = smoothstep(1.0, 0.0, r) * (1.0 - vK);
-    c = vec4(vC.rgb * a * a, 0.0);
+    a = smoothstep(1.0, 0.0, r) * (1.0 - vK);
+    a *= a;
+    cover = 0.0;
   } else {
-    float a = step(abs(vP.x) * 0.8 + abs(vP.y), 0.9) * (1.0 - vK * vK);
-    c = vec4(vC.rgb * a, a);
+    a = step(abs(vP.x) * 0.8 + abs(vP.y), 0.9) * (1.0 - vK * vK);
+    cover = 1.0;
   }
-  gl_FragColor = c;
+  // Fade after the tone curve where the screen is written directly: fading first
+  // would let the curve brighten thin smoke until it glows.
+  gl_FragColor = vec4(col, 1.0);
   ${TAIL}
+  #ifdef TONE_MAPPING
+    a *= mix(0.85, 1.0, cover);
+  #endif
+  gl_FragColor = vec4(gl_FragColor.rgb * a, a * cover);
 }`;
 
 export function createEffects(scene, materials) {
