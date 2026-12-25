@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { LEVEL, ROOMS, R, S } from '../sim/level.js';
 import { WEAPONS, EYE } from '../sim/mission.js';
-import { roomAt, cellAt, inGrid } from '../sim/world.js';
+import { roomAt, cellAt, inGrid, raycast } from '../sim/world.js';
 import lightUrl from '../assets/lightmap.webp?url';
 import lightInfo from '../lightmap.json';
 import { TIERS } from './tiers.js';
@@ -190,7 +190,7 @@ export async function createView(canvas, gl, progress = () => {}) {
     u.uTime.value = t % 100;
     u.uHurt.value = hurt;
     u.uJam.value = jam;
-    u.uExposure.value = 1.15;
+    u.uExposure.value = 1.7; // three's own curve on Low also divides by 0.6
     post.render();
   }
 
@@ -364,7 +364,12 @@ export async function createView(canvas, gl, progress = () => {}) {
       fx.dustU.uColor.value.setRGB(fog.x * 5 + 0.02, fog.y * 5 + 0.02, fog.z * 5 + 0.02);
       // The torch matters in the dark and gets out of the way in bright rooms.
       const bright = lamp[room].x;
-      torch.intensity += ((bright > 0.5 ? 9 : 20) - torch.intensity) * k;
+      // Close surfaces would burn out, so it dims as your eyes would.
+      const cp = Math.cos(camera.rotation.x);
+      const ahead = raycast(s.world, camera.position.x, camera.position.y, camera.position.z,
+        -Math.sin(camera.rotation.y) * cp, Math.sin(camera.rotation.x), -Math.cos(camera.rotation.y) * cp, 7).t;
+      const near = Math.max(0.05, Math.min(1, ahead / 7) ** 1.4);
+      torch.intensity += ((bright > 0.5 ? 7 : 20) * near - torch.intensity) * Math.min(1, dt * 9);
 
       chooseLamps(dt);
       fx.update(dt, size.h);
