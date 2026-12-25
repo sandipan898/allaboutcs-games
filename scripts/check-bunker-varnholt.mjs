@@ -145,6 +145,16 @@ shoot(shut.s, { x: shut.e.x, y: shut.e.y + 1.78, z: shut.e.z });
 const open = arena('warden', 6, { enemy: { open: 1, state: 'vent' } });
 shoot(open.s, { x: open.e.x, y: open.e.y + 1.78, z: open.e.z });
 assert(open.e.max - open.e.hp > (shut.e.max - shut.e.hp) * 6, 'the Warden only really hurts through its open chest');
+// Machines that stand idle in plain sight must react to a shot, and wake the room.
+const calm = createMission({});
+Object.assign(calm.player, { x: 2.5, z: -16.9 });
+const sleeper = calm.enemies[2];
+assert(sleeper.state === 'dormant', 'the guards wait until something happens');
+shoot(calm, { x: sleeper.x, y: sleeper.y + 1.2, z: sleeper.z });
+for (let i = 0; i < 3; i++) step(calm, STEP, idle(calm));
+assert(sleeper.hp < sleeper.max, 'a shot hurts an idle guard');
+assert(calm.stage === 'guard' && calm.enemies.every((e) => e.state !== 'dormant'), 'and wakes the others');
+
 const mag = arena('hushman', 20);
 mag.e.hp = 1e9;
 for (let i = 0; i < 600; i++) step(mag.s, STEP, { ...idle(mag.s), fire: true });

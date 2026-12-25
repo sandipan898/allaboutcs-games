@@ -176,7 +176,7 @@ export function spawn(s, type, x, n, mode = 'drop') {
 export const living = (s) => s.enemies.filter((e) => e.hp > 0 && e.state !== 'dormant');
 
 function wake(s, e) {
-  if (e.state !== 'dormant') return;
+  if (e?.state !== 'dormant') return;
   e.state = 'wake';
   e.t = 0;
   emit(s, 'wake', { id: e.id, x: e.x, y: e.y, z: e.z, kind: e.type });
@@ -413,7 +413,10 @@ function stepWarden(s, e, def, dist, dt) {
 
 function hurtEnemy(s, e, dmg, info) {
   if (e.hp <= 0) return;
-  if (e.state === 'dormant') { emit(s, 'armour', info); return; }
+  if (e.state === 'dormant') {
+    if (e.type === 'warden') { emit(s, 'armour', info); return; }
+    wake(s, e);
+  }
   let part = info.part;
   if (e.type === 'warden') {
     if (part === 'core') dmg *= 1.6;
@@ -510,7 +513,7 @@ function hurtProp(s, o, dmg, x, z) {
 function explode(s, x, y, z, radius, power, own) {
   emit(s, 'explosion', { x, y, z, radius });
   for (const e of s.enemies) {
-    if (e.hp <= 0 || e.state === 'dormant') continue;
+    if (e.hp <= 0 || (e.state === 'dormant' && e.type === 'warden')) continue;
     const dx = e.x - x;
     const dy = e.y + e.h * 0.5 - y;
     const dz = e.z - z;
@@ -902,7 +905,8 @@ const STAGES = {
     },
     tick(s) {
       if (s.enemies[0].hp <= 0 && !s.flags.first) { s.flags.first = true; say(s, 'first'); }
-      if (-s.player.z > 17.2) setStage(s, 'guard');
+      // Shooting at the guards from the doorway starts the fight as surely as walking in.
+      if (-s.player.z > 17.2 || s.enemies.slice(1).some((e) => e.state !== 'dormant')) setStage(s, 'guard');
     },
   },
   guard: {
