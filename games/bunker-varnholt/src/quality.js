@@ -6,7 +6,8 @@ import { ORDER, TIERS, guessTier } from './render/tiers.js';
 
 export function createQuality(gl, view) {
   const guess = guessTier(gl);
-  const forced = new URLSearchParams(location.search).get('quality');
+  const asked = new URLSearchParams(location.search).get('quality');
+  const forced = Object.hasOwn(TIERS, asked) ? asked : null;
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   let queries = [];
   let gpu = 0;
@@ -40,7 +41,7 @@ export function createQuality(gl, view) {
   const q = {
     guess,
     choose() {
-      if (!auto()) { change(TIERS[forced] ? forced : settings.quality, 1); return; }
+      if (!auto()) { change(forced || settings.quality, 1); return; }
       const known = store.tier?.gpu === guess.name ? store.tier.good : null;
       change(known || guess.tier, 1);
     },
