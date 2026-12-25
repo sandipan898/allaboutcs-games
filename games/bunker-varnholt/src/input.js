@@ -253,7 +253,7 @@ export function createInput(canvas, on) {
     if (!g) return null;
     const down = g.buttons.map((b) => b.pressed);
     const hit = (i) => down[i] && !padWas[i];
-    const r = hit(0) ? 'ok' : hit(9) ? 'start' : hit(1) ? 'back' : hit(12) ? 'up' : hit(13) ? 'down' : null;
+    const r = hit(0) ? 'ok' : hit(9) ? 'start' : hit(1) ? 'back' : hit(12) ? 'up' : hit(13) ? 'down' : hit(14) ? 'left' : hit(15) ? 'right' : null;
     padWas = down;
     if (r) api.setMode('pad');
     return r;

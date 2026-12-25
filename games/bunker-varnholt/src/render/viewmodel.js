@@ -8,7 +8,7 @@ import { TONE as T } from './props.js';
 
 const STEEL = 0x34393d;
 const GLOVE = 0x4b3a29;
-const SLEEVE = 0x59616b;
+const SLEEVE = 0x30373d;
 
 function hand(b, x, y, z, left) {
   const s = left ? -1 : 1;
@@ -28,7 +28,7 @@ const GUNS = {
     at: [0.155, -0.165, -0.4], ads: [0, -0.103, -0.36], muzzle: [0, 0.052, -0.2], eject: [0.02, 0.06, -0.02], slide: 0.045,
     body(b) {
       b.box(0.026, 0.026, 0.19, { at: [0, 0.018, -0.075], color: STEEL, metal: 0.8, bevel: 0.004 });
-      b.box(0.027, 0.1, 0.046, { at: [0, -0.045, 0.012], rot: [0.22, 0, 0], layer: S.plank, color: 0x8a6238, bevel: 0.008 });
+      b.box(0.027, 0.1, 0.046, { at: [0, -0.045, 0.012], rot: [0.22, 0, 0], layer: S.plank, color: 0x7c6748, bevel: 0.008 });
       b.ring(0.022, 0.004, { at: [0, -0.012, -0.038], rot: [0, Math.PI / 2, 0], color: STEEL, metal: 0.8, seg: 14 });
       hand(b, 0.004, -0.055, 0.02, false);
       hand(b, -0.022, -0.07, 0.01, true);
@@ -43,18 +43,25 @@ const GUNS = {
     mag(b) { b.box(0.02, 0.1, 0.03, { at: [0, -0.05, 0.014], rot: [0.22, 0, 0], color: STEEL, metal: 0.7 }); },
   },
   smg: {
-    at: [0.15, -0.17, -0.38], ads: [0, -0.112, -0.3], muzzle: [0, 0.05, -0.43], eject: [0.03, 0.06, -0.04], slide: 0.03,
+    at: [0.15, -0.17, -0.38], ads: [0, -0.111, -0.43], muzzle: [0, 0.05, -0.43], eject: [0.03, 0.06, -0.04], slide: 0.03,
     body(b) {
       b.cyl(0.024, 0.024, 0.32, 14, { at: [0, 0.05, -0.02], rot: [Math.PI / 2, 0, 0], color: 0x3b4146, metal: 0.8 });
       b.cyl(0.021, 0.021, 0.2, 12, { at: [0, 0.05, -0.27], rot: [Math.PI / 2, 0, 0], color: 0x2c3033, metal: 0.8 });
       for (let k = 0; k < 4; k++) for (const a of [0, 1, 2, 3]) b.cyl(0.006, 0.006, 0.003, 8, { at: [Math.cos(a * 1.57 + 0.78) * 0.0212, 0.05 + Math.sin(a * 1.57 + 0.78) * 0.0212, -0.2 - k * 0.042], rot: [Math.PI / 2, 0, a * 1.57 + 0.78 - Math.PI / 2, 'ZYX'], color: T.black });
       b.cyl(0.01, 0.012, 0.07, 10, { at: [0, 0.05, -0.4], rot: [Math.PI / 2, 0, 0], color: T.black, metal: 0.9 });
       b.box(0.03, 0.035, 0.24, { at: [0, 0.018, 0.0], color: STEEL, metal: 0.7, bevel: 0.004 });
-      b.box(0.03, 0.095, 0.042, { at: [0, -0.045, 0.06], rot: [0.3, 0, 0], layer: S.plank, color: 0x8a6238, bevel: 0.008 });
-      b.box(0.034, 0.034, 0.15, { at: [0, 0.006, -0.17], layer: S.plank, color: 0x8a6238, bevel: 0.01 });
+      b.box(0.03, 0.095, 0.042, { at: [0, -0.045, 0.06], rot: [0.3, 0, 0], layer: S.plank, color: 0x7c6748, bevel: 0.008 });
+      b.box(0.034, 0.034, 0.15, { at: [0, 0.006, -0.17], layer: S.plank, color: 0x7c6748, bevel: 0.01 });
       b.box(0.005, 0.03, 0.005, { at: [0, 0.088, -0.36], color: T.black });
       b.box(0.003, 0.007, 0.003, { at: [0, 0.103, -0.36], color: 0x9affc0, glow: 0.35 });
       for (const x of [-0.009, 0.009]) b.box(0.005, 0.028, 0.005, { at: [x, 0.086, 0.08], color: T.black });
+      // End cap with its bayonet ring, and a wire stock folded along the right side.
+      b.cyl(0.0255, 0.0255, 0.022, 18, { at: [0, 0.05, 0.142], rot: [Math.PI / 2, 0, 0], color: 0x596168, metal: 0.7 });
+      b.cyl(0.015, 0.018, 0.012, 14, { at: [0, 0.05, 0.158], rot: [Math.PI / 2, 0, 0], color: 0x747d84, metal: 0.8 });
+      b.cyl(0.005, 0.005, 0.006, 8, { at: [0, 0.05, 0.166], rot: [Math.PI / 2, 0, 0], color: T.brass, metal: 0.9 });
+      for (const a of [0.8, 2.35, 3.93, 5.5]) b.box(0.006, 0.006, 0.02, { at: [Math.cos(a) * 0.0255, 0.05 + Math.sin(a) * 0.0255, 0.143], color: 0x8b949a, metal: 0.8 });
+      b.box(0.034, 0.012, 0.03, { at: [0, 0.079, 0.08], color: 0x4a5157, metal: 0.7, bevel: 0.003 });
+      b.pipe([[0.03, 0.045, 0.13], [0.034, 0.045, -0.12], [0.034, 0.0, -0.12], [0.03, 0.0, 0.1]], 0.0035, { color: 0x6b747a, metal: 0.8, seg: 6 });
       hand(b, 0.004, -0.05, 0.068, false);
       hand(b, -0.004, -0.014, -0.18, true);
     },
@@ -62,19 +69,27 @@ const GUNS = {
     mag(b) { b.box(0.022, 0.19, 0.036, { at: [0, -0.1, -0.055], rot: [-0.08, 0, 0], color: 0x2c3033, metal: 0.7, bevel: 0.004 }); },
   },
   shotgun: {
-    at: [0.16, -0.18, -0.42], ads: [0, -0.112, -0.34], muzzle: [0, 0.055, -0.56], eject: [0.03, 0.05, 0.0], slide: 0.1,
+    at: [0.16, -0.18, -0.42], ads: [0, -0.092, -0.46], muzzle: [0, 0.055, -0.56], eject: [0.03, 0.05, 0.0], slide: 0.1,
     body(b) {
       for (const x of [-0.016, 0.016]) b.cyl(0.0165, 0.0165, 0.56, 12, { at: [x, 0.052, -0.28], rot: [Math.PI / 2, 0, 0], color: 0x3b4146, metal: 0.85 });
       b.cyl(0.013, 0.013, 0.42, 10, { at: [0, 0.022, -0.24], rot: [Math.PI / 2, 0, 0], color: 0x2c3033, metal: 0.8 });
       for (const z of [-0.2, -0.5]) b.box(0.07, 0.03, 0.02, { at: [0, 0.045, z], color: T.brass, metal: 0.9, bevel: 0.004 });
-      b.box(0.05, 0.075, 0.17, { at: [0, 0.028, 0.05], color: STEEL, metal: 0.75, bevel: 0.008 });
+      b.box(0.05, 0.075, 0.17, { at: [0, 0.028, 0.05], color: 0x50585e, metal: 0.75, bevel: 0.008 });
+      b.box(0.042, 0.05, 0.008, { at: [0, 0.034, 0.135], color: 0x3d4449, metal: 0.7, bevel: 0.003 });
+      // Breech plate, twin hammers and the opening lever, which is what you see when aiming.
+      for (const x of [-0.013, 0.013]) {
+        b.cyl(0.003, 0.003, 0.004, 8, { at: [x * 0.9, 0.046, 0.139], rot: [Math.PI / 2, 0, 0], color: T.brass, metal: 0.9 });
+        b.box(0.007, 0.022, 0.008, { at: [x, 0.073, 0.118], rot: [0.5, 0, 0], color: 0x8b949a, metal: 0.8, bevel: 0.002 });
+      }
+      b.box(0.008, 0.006, 0.045, { at: [0, 0.068, 0.118], rot: [0, 0.25, 0], color: T.brass, metal: 0.9, bevel: 0.002 });
+      b.box(0.051, 0.005, 0.171, { at: [0, 0.006, 0.05], color: T.brass, metal: 0.9 });
       b.box(0.004, 0.04, 0.12, { at: [0.027, 0.03, 0.05], color: T.brass, metal: 0.9 });
-      b.box(0.036, 0.07, 0.2, { at: [0, -0.02, 0.2], rot: [-0.3, 0, 0], layer: S.plank, color: 0x7a4d28, bevel: 0.014 });
+      b.box(0.036, 0.07, 0.2, { at: [0, -0.02, 0.2], rot: [-0.3, 0, 0], layer: S.plank, color: 0x6b5740, bevel: 0.014 });
       b.ball(0.006, { at: [0, 0.074, -0.54], color: T.brass, glow: 0.3, seg: 8, rings: 6 });
       hand(b, 0.004, -0.03, 0.14, false);
     },
     top(b) {
-      b.box(0.054, 0.046, 0.15, { at: [0, 0.014, -0.24], layer: S.plank, color: 0x7a4d28, bevel: 0.014 });
+      b.box(0.054, 0.046, 0.15, { at: [0, 0.014, -0.24], layer: S.plank, color: 0x6b5740, bevel: 0.014 });
       hand(b, -0.004, -0.014, -0.23, true);
     },
     mag() {},

@@ -448,10 +448,20 @@ function padScreen(press) {
   const list = [...document.querySelectorAll('#screens section.show button:not([hidden]), #screens section.show input, #screens section.show select, #screens section.show a')];
   const i = list.indexOf(document.activeElement);
   if (press === 'down') list[(i + 1) % list.length]?.focus();
-  else if (press === 'up') list[(i - 1 + list.length) % list.length]?.focus();
+  else if (press === 'up') list[(Math.max(i, 0) - 1 + list.length) % list.length]?.focus();
+  else if (press === 'left' || press === 'right') nudge(list[i], press === 'right' ? 1 : -1);
   else if (press === 'ok') (list[i] || list.find((q) => q.classList.contains('go')))?.click();
   else if (press === 'start' && mode === 'pause') resume();
   else if (press === 'back' && screenStack.length > 1) back();
+}
+
+// Changes a slider or a list by one step, for players with only a gamepad.
+function nudge(el, by) {
+  if (el?.matches('input[type=range]')) el.value = Number(el.value) + by * (el.max - el.min) / 10;
+  else if (el?.matches('select')) el.selectedIndex = Math.max(0, Math.min(el.options.length - 1, el.selectedIndex + by));
+  else return;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 // ------------------------------------------------------------------ start
