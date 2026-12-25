@@ -8,6 +8,7 @@ Free browser games, each served at its own path on one domain:
 | `games.allaboutcs.dev/neon-serpent/` | `games/neon-serpent/` |
 | `games.allaboutcs.dev/neon-muncher/` | `games/neon-muncher/` |
 | `games.allaboutcs.dev/aurora-sled/` | `games/aurora-sled/` |
+| `games.allaboutcs.dev/bunker-varnholt/` | `games/bunker-varnholt/` |
 
 ## Structure
 
@@ -24,7 +25,7 @@ docs/next-sprint.md  Researched game ideas queued for the next sprint
 vercel.json          Vercel build, routing and header config
 ```
 
-There are no dependencies to install; Node 20+ is all you need.
+There are no dependencies to install at the root; Node 20+ is all you need. The build installs the packages of games that have a `build` command, such as Bunker Varnholt.
 
 ## Commands
 
@@ -67,7 +68,7 @@ The build adds the [Umami](https://analytics.allaboutcs.dev) tracker to every pu
 - Custom events:
   - `open-game`: a hub card was clicked (`game`).
   - `game-start`: a run began (`game` plus settings).
-  - `game-over`: a run ended (`game`, `score`, `level`, `length`, `cause` plus settings; Aurora Sled sends `distance`, `fish`, `difficulty`, `character`).
+  - `game-over`: a run ended (`game`, `score`, `level`, `length`, `cause` plus settings; Aurora Sled sends `distance`, `fish`, `difficulty`, `character`; Bunker Varnholt sends `cause`, `score`, `length` in seconds, `kills`, `checkpoint`, `difficulty`, `tier`, and `rank` on a win).
   - `upgrade`: an Aurora Sled upgrade was bought (`id`, `level`).
   - `character`: an Aurora Sled character was unlocked (`id`).
 

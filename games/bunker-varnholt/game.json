@@ -5,7 +5,8 @@
   "tags": ["Shooter", "3D", "Story"],
   "controls": ["Keyboard", "Mouse", "Touch", "Gamepad"],
   "accent": ["#ff9a3d", "#36c7ff"],
-  "status": "draft",
+  "cover": "cover.jpg",
+  "status": "live",
   "build": "npm ci && npm run build",
   "outDir": "dist",
   "added": "2026-12-25"

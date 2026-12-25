@@ -15,5 +15,5 @@ export default defineConfig({
   base: '/bunker-varnholt/',
   plugins: [rapierWasm],
   optimizeDeps: { exclude: ['@dimforge/rapier3d'] },
-  build: { target: 'es2022', assetsInlineLimit: 0, chunkSizeWarningLimit: 2500 },
+  build: { license: { fileName: 'licenses.txt' }, target: 'es2022', assetsInlineLimit: 0, chunkSizeWarningLimit: 2500 },
 });
