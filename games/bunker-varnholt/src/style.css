@@ -86,7 +86,9 @@ body.touch #toast { top: 30%; }
 body.touch #health { bottom: calc(14px + var(--sb)); } body.touch #health .bar { width: 84px; }
 body.touch #clock { top: calc(46px + var(--st)); font-size: 28px; }
 @media (max-height: 480px) {
-  #radio { bottom: auto; top: 15%; font-size: 16px; } #toast, body.touch #toast { top: 34%; }
+  #clock, body.touch #clock { font-size: 26px; top: calc(8px + var(--st)); }
+  #radio, body.touch #radio { bottom: auto; top: max(15%, calc(48px + var(--st))); font-size: 16px; } #toast, body.touch #toast { top: 34%; }
+  #boss { max-width: 240px; margin-top: 6px; } #hud:has(#boss.on) #radio { top: calc(82px + var(--st)); } #hud:has(#boss.on) #toast { top: 37%; }
 }
 @media (max-height: 430px) {
   #tFire { bottom: calc(92px + var(--sb)); } #tAds { bottom: calc(92px + var(--sb)); } #tNade { bottom: calc(158px + var(--sb)); } #tJump { bottom: calc(188px + var(--sb)); }
@@ -116,5 +118,5 @@ p { margin: 0; } .lead { max-width: 440px; font-size: 18px; line-height: 1.4; } 
 #result .rank { font-size: 64px; font-weight: 700; color: var(--amber); line-height: 1; }
 #fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .5s; } #fade.on { opacity: 1; } #fade.white { background: #eef4fa; }
 #stats { position: absolute; right: 6px; top: 58px; text-align: right; margin: 0; padding: 6px 9px; background: rgba(0, 0, 0, .72); color: #9dffb0; font: 12px/1.45 Consolas, Menlo, monospace; pointer-events: none; max-width: 94vw; white-space: pre-wrap; z-index: 9; }
-@media (max-width: 560px) { #screens section { background: linear-gradient(0deg, rgba(5, 7, 8, .9), rgba(5, 7, 8, .5)); } #objective { font-size: 15px; } .go, .ghost { width: 100%; } }
+@media (max-width: 560px) { #boss { max-width: 124px; } #screens section { background: linear-gradient(0deg, rgba(5, 7, 8, .9), rgba(5, 7, 8, .5)); } #objective { font-size: 15px; } .go, .ghost { width: 100%; } }
 @media (max-height: 460px) { h1 { font-size: 44px; } h1 br { display: none; } #screens section { gap: 9px; } .lead { font-size: 15px; } }
