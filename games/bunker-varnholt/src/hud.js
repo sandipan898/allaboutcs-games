@@ -37,6 +37,7 @@ export function createHud() {
       queue.push(...lines);
       if (!line) show(queue.shift());
     },
+    speak(dt) { if (line) { lineT -= dt; if (lineT <= 0) show(queue.shift() || null); } },
     hush() { queue = []; show(null); },
     toast(text, small = '', t = 2.4) {
       el.toast.textContent = text;
@@ -73,7 +74,7 @@ export function createHud() {
     update(s, dt, input, project) {
       const p = s.player;
       const w = WEAPONS[p.weapon];
-      if (line) { lineT -= dt; if (lineT <= 0) show(queue.shift() || null); }
+      this.speak(dt);
       if (toastT > 0) { toastT -= dt; if (toastT <= 0) el.toast.classList.remove('on'); }
       if (hitT > 0) { hitT -= dt; if (hitT <= 0) el.hit.style.opacity = 0; }
       set('hp', Math.ceil(p.hp), (v) => {

@@ -17,6 +17,7 @@ body.low #lowfx { opacity: 1; background: radial-gradient(ellipse at center, tra
 #hud, #touch { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s; }
 body.play #hud, body.pause #hud, body.dead #hud { opacity: 1; }
 body.pause #hud, body.dead #hud { opacity: .25; }
+body.won #hud { opacity: 1; } body.won #hud > :not(#radio) { visibility: hidden; }
 .bar { height: 5px; background: rgba(0, 0, 0, .55); overflow: hidden; }
 .bar i { display: block; height: 100%; width: 100%; background: var(--ink); transform-origin: left; }
 [data-screen="load"] .bar { width: min(100%, 300px); }

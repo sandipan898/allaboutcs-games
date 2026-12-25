@@ -147,6 +147,7 @@ function onKey(e) {
   if (e.code === 'F3') { settings.stats = !settings.stats; persist(); return true; }
   if (e.code === 'KeyP' && mode === 'play') { pause(); return true; }
   if ((e.code === 'KeyP' || e.code === 'Escape') && mode === 'pause') { screenStack.length > 1 ? back() : resume(); return true; }
+  if (mode === 'won' && !screenStack.length && wonT > 1.5 && /^(Enter|Space|Escape)$/.test(e.code)) { wonT = OUTSIDE + 8.5; return true; }
   if (e.code === 'Escape' && screenStack.length > 1) { back(); return true; }
   if (e.code === 'Escape' && mode === 'play') { pause(); return true; }
   return false;
@@ -350,7 +351,9 @@ function die(cause) {
 
 function win() {
   setMode('won');
+  hud.hush();
   wonT = 0;
+  $('fade').className = 'white on';
   const { rank, score, accuracy } = rankFor(s.stats, s.diff.id);
   const old = store.records[s.diff.id];
   const best = !old || s.stats.time < old.time;
@@ -364,6 +367,10 @@ function win() {
 }
 
 // ------------------------------------------------------------------ the clock
+
+const OUTSIDE = 0.7; // seconds of white before the snow
+// Any press during the ending brings the results up at once.
+addEventListener('pointerdown', () => { if (mode === 'won' && wonT > 1.5) wonT = Math.max(wonT, OUTSIDE + 8.5); });
 
 function project(m) {
   // Keeps the marker on screen: things behind you slide along the edge.
@@ -416,10 +423,16 @@ function frame(now) {
   const live = mode === 'pause' ? 0 : dt * (mode === 'play' ? slow : 1);
   physics.step(live);
   quality.begin();
-  view.draw(s, live);
+  if (mode === 'won' && wonT > OUTSIDE) view.finale(wonT - OUTSIDE);
+  else view.draw(s, live);
   quality.end();
   if (mode === 'play') hud.update(s, dt, input, project);
-  if (mode === 'won') { wonT += dt; if (wonT > 1.5 && !screenStack.length) only('won'); }
+  if (mode === 'won') {
+    wonT += dt;
+    hud.speak(dt);
+    if (wonT > OUTSIDE) $('fade').className = 'white';
+    if (wonT > OUTSIDE + 8.5 && !screenStack.length) { hud.hush(); only('won'); }
+  }
   if (view.tier.id === 'low') $('lowfx').style.setProperty('--hurt', view.hurtLevel.toFixed(2));
   audio.frame(s, dt, input, mode);
   if (settings.stats || params.has('fps')) {

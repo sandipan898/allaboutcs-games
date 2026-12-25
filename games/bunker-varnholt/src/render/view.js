@@ -13,6 +13,7 @@ import { buildProps } from './props.js';
 import { createActors } from './actors.js';
 import { createEffects } from './effects.js';
 import { createViewmodel } from './viewmodel.js';
+import { createEnding } from './ending.js';
 import { createPost } from './post.js';
 import { Builder } from './builder.js';
 
@@ -63,6 +64,7 @@ export async function createView(canvas, gl, progress = () => {}) {
   const gun = createViewmodel(materials);
   camera.add(gun.group);
   const post = createPost(renderer);
+  const ending = createEnding();
 
   // Pickups and grenades.
   const pickModels = {
@@ -178,6 +180,20 @@ export async function createView(canvas, gl, progress = () => {}) {
     });
   }
 
+  function show(what, from, t) {
+    renderer.setRenderTarget(tier.post ? post.target : null);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear();
+    renderer.render(what, from);
+    if (!tier.post) return;
+    const u = post.uniforms;
+    u.uTime.value = t % 100;
+    u.uHurt.value = hurt;
+    u.uJam.value = jam;
+    u.uExposure.value = 1.15;
+    post.render();
+  }
+
   const visibleAt = (x, z) => inGrid(x, z) && vis[LEVEL.room[cellAt(x, z)]] === 1;
 
   const view = {
@@ -205,6 +221,7 @@ export async function createView(canvas, gl, progress = () => {}) {
       materials.setTier(tier);
       scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
       fx.setTier(tier);
+      ending.setTier(tier);
       actors.setTier(tier);
       view.resize();
     },
@@ -228,6 +245,7 @@ export async function createView(canvas, gl, progress = () => {}) {
       actors.update(s, 0, () => true);
       const step = (k) => progress('Winding the clockwork', 0.5 + k * 0.5);
       if (tier.post) await compileAll(renderer, post.scene, flatCamera, null);
+      await compileAll(renderer, ending.scene, ending.camera, tier.post ? post.target : null);
       await compileAll(renderer, scene, camera, tier.post ? post.target : null, step);
       const p = s.player;
       view.aim(p, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: 0 }, 0, 0);
@@ -351,18 +369,14 @@ export async function createView(canvas, gl, progress = () => {}) {
       chooseLamps(dt);
       fx.update(dt, size.h);
       hurt = Math.max(0, hurt - dt * 1.6);
-      renderer.setRenderTarget(tier.post ? post.target : null);
-      renderer.setClearColor(0x000000, 1);
-      renderer.clear();
-      renderer.render(scene, camera);
-      if (tier.post) {
-        const u = post.uniforms;
-        u.uTime.value = t % 100;
-        u.uHurt.value = hurt;
-        u.uJam.value = jam;
-        u.uExposure.value = 1.15;
-        post.render();
-      }
+      show(scene, camera, t);
+    },
+    // Outside at last, `t` seconds after the lift.
+    finale(t) {
+      renderer.info.reset();
+      hurt = jam = 0;
+      ending.update(t, camera.aspect, size.h);
+      show(ending.scene, ending.camera, t);
     },
     get jamLevel() { return jam; },
     get hurtLevel() { return hurt; },
