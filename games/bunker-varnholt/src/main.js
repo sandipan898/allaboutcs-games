@@ -474,6 +474,6 @@ async function boot() {
   requestAnimationFrame(frame);
   physics.load().catch(() => { /* ragdolls stay off and the game plays on */ });
   // Read-only view of the game for automated captures.
-  if (params.has('debug')) window.__varnholt = { begin, handle, get s() { return s; }, get mode() { return mode; }, view, input, physics, quality };
+  if (params.has('debug')) window.__varnholt = { begin, handle, audio, get s() { return s; }, get mode() { return mode; }, view, input, physics, quality };
 }
 boot().catch((e) => { console.error(e); sorry('Something went wrong while loading. Reload the page to try again.'); });
