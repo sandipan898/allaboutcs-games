@@ -168,10 +168,10 @@ assert(quick.score > slow.score && 'SABC'.indexOf(quick.rank) < 'SABC'.indexOf(s
 // Subtitles have to fit a phone.
 for (const [key, lines] of Object.entries(LINES)) for (const [, text] of lines) assert(text.length <= 100, `"${key}" has a line of ${text.length} characters`);
 
-// The baked light must belong to this level.
+// The baked light must belong to this level. Windows checkouts may use CRLF, so hash without it.
 const stamp = new URL('../games/bunker-varnholt/src/lightmap.json', import.meta.url);
 if (existsSync(stamp)) {
-  const hash = createHash('sha256').update(readFileSync(new URL('../games/bunker-varnholt/src/sim/level.js', import.meta.url))).digest('hex').slice(0, 16);
+  const hash = createHash('sha256').update(readFileSync(new URL('../games/bunker-varnholt/src/sim/level.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n')).digest('hex').slice(0, 16);
   assert(JSON.parse(readFileSync(stamp, 'utf8')).level === hash, 'the lightmap is out of date: run "npm run bake" in games/bunker-varnholt');
 }
 

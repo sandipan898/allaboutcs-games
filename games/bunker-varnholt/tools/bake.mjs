@@ -298,7 +298,7 @@ if (!isMainThread) {
   mkdirSync(join(HERE, '../src/assets'), { recursive: true });
   const file = join(HERE, '../src/assets/lightmap.webp');
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${width}x${height * GROUPS}`, '-i', '-', '-c:v', 'libwebp', '-quality', '88', '-compression_level', '6', file], { input: grey });
-  const level = createHash('sha256').update(readFileSync(join(HERE, '../src/sim/level.js'))).digest('hex').slice(0, 16);
+  const level = createHash('sha256').update(readFileSync(join(HERE, '../src/sim/level.js'), 'utf8').replaceAll('\r\n', '\n')).digest('hex').slice(0, 16);
   writeFileSync(join(HERE, '../src/lightmap.json'), JSON.stringify({ level, width, height, scale }) + '\n');
   console.log(`wrote ${file}: ${width}x${height}, ${(readFileSync(file).length / 1024).toFixed(0)} KB, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }

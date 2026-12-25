@@ -1,0 +1,10 @@
+{
+  "slug": "bunker-varnholt",
+  "title": "Bunker Varnholt",
+  "tagline": "A sealed mountain station just started counting. Go in, shoot the clockwork, stop the voice.",
+  "tags": ["Shooter", "3D", "Story"],
+  "controls": ["Keyboard", "Mouse", "Touch", "Gamepad"],
+  "accent": ["#ff9a3d", "#36c7ff"],
+  "status": "draft",
+  "added": "2026-12-25"
+}
