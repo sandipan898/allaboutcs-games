@@ -147,7 +147,7 @@ const say = (s, key) => {
 const openDoor = (s, id) => {
   const o = s.world.obs.find((q) => q.kind === 'door' && q.id === id);
   unlock(s.world, o);
-  emit(s, 'door', { x: o.x, z: (o.z0 + o.z1) / 2, cx: (o.x0 + o.x1) / 2, y: o.base });
+  emit(s, 'door', { x: (o.x0 + o.x1) / 2, y: o.base, z: (o.z0 + o.z1) / 2 });
 };
 
 // ---------------------------------------------------------------- enemies

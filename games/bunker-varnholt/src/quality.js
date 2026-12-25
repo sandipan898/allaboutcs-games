@@ -34,7 +34,7 @@ export function createQuality(gl, view) {
   const drop = () => {
     failed = view.tier.id;
     save('tier', { gpu: guess.name, failed, good: ORDER[index() - 1] });
-    change(ORDER[index() - 1], 0.85);
+    change(ORDER[index() - 1], 1);
     ceiling = 1.1;
   };
 
@@ -70,10 +70,12 @@ export function createQuality(gl, view) {
       n = sum = 0;
       if (!auto()) return;
       const { scale } = view;
-      if (avg > 20.5) {
+      const trial = climbing && index() > ORDER.indexOf(guess.tier);
+      if (avg > (trial ? 17.8 : 20.5)) {
         calm = 0;
-        if (climbing && index() > 0 && index() > ORDER.indexOf(guess.tier) - 1 && scale >= 0.85) drop();
-        else if (scale > 0.62) { ceiling = scale; change(view.tier.id, Math.max(0.6, scale * (avg > 32 ? 0.75 : 0.87))); } else if (index() > 0) drop();
+        // A lower level at full sharpness looks better than a higher one that is blurred, and stutters less.
+        if (index() > 0 && (trial || scale * 0.87 < 0.8)) drop();
+        else if (scale > 0.62) { ceiling = scale; change(view.tier.id, Math.max(0.6, scale * (avg > 32 ? 0.75 : 0.87))); }
         return;
       }
       if (avg > 17.8 || (gpu && gpu > 11)) { calm = 0; return; }
@@ -81,8 +83,8 @@ export function createQuality(gl, view) {
       if (scale < 1 && calm >= (climbing ? 1 : 6) && Math.min(1, scale * 1.1) < ceiling - 0.02) change(view.tier.id, Math.min(1, scale * 1.1));
       else if (climbing && calm >= 2 && scale >= 0.85) {
         const next = ORDER[index() + 1];
-        // The menu is quieter than a fight, so ask for time to spare where it can be measured.
-        if (next && next !== failed && index() < ORDER.indexOf(guess.top) && (!gpu || gpu < 6.5)) change(next, 1);
+        // The next level costs about two and a half times as much, and a fight more again.
+        if (next && next !== failed && index() < ORDER.indexOf(guess.top) && (!gpu || gpu < 3.5)) change(next, 1);
       }
     },
     report() {

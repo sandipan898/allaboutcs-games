@@ -23,6 +23,7 @@ const idle = (s) => ({ mx: 0, mz: 0, yaw: s.player.yaw, pitch: s.player.pitch })
 // A steady player with slow turning, late reactions and shaky aim.
 const PERSON = { turn: 2.6, react: 0.5, error: 0.06, use: { magnet: 0.03 } };
 
+const unplaced = new Set();
 function play({ difficulty = 'normal', seed = 1, checkpoint = 0, pilot = PERSON, lives = 15, limit = 1500 } = {}) {
   let s = createMission({ difficulty, seed, checkpoint });
   let drive = createAutopilot(pilot);
@@ -33,6 +34,8 @@ function play({ difficulty = 'normal', seed = 1, checkpoint = 0, pilot = PERSON,
   while (s.stats.time < limit) {
     step(s, STEP, drive(s, STEP));
     for (const e of s.events) {
+      // One missing position in an event is enough to turn the camera, and the whole picture, black.
+      for (const k of ['x', 'y', 'z']) if (k in e && !Number.isFinite(e[k])) unplaced.add(`${e.type}.${k}`);
       if (e.type === 'radio') heard.add(e.key);
       if (e.type === 'objective') stages.push(e.stage);
       if (e.type === 'checkpoint') carry = carryFrom(s);
@@ -174,6 +177,8 @@ if (existsSync(stamp)) {
   const hash = createHash('sha256').update(readFileSync(new URL('../games/bunker-varnholt/src/sim/level.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n')).digest('hex').slice(0, 16);
   assert(JSON.parse(readFileSync(stamp, 'utf8')).level === hash, 'the lightmap is out of date: run "npm run bake" in games/bunker-varnholt');
 }
+
+assert(!unplaced.size, `events with a missing position: ${[...unplaced].join(', ')}`);
 
 if (failed) {
   console.error(`✖ bunker varnholt: ${failed} check(s) failed`);

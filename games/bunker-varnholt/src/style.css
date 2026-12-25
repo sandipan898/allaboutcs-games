@@ -88,9 +88,10 @@ body.touch #clock { top: calc(46px + var(--st)); font-size: 28px; }
 
 /* Screens */
 #screens { position: absolute; inset: 0; pointer-events: none; }
-#screens section { position: absolute; inset: 0; display: none; flex-direction: column; justify-content: center; align-items: flex-start; gap: 14px; padding: calc(24px + var(--st)) max(24px, 8vw) calc(24px + var(--sb)); overflow-y: auto; pointer-events: auto; background: linear-gradient(90deg, rgba(5, 7, 8, .88), rgba(5, 7, 8, .45) 55%, rgba(5, 7, 8, .1)); }
+#screens section { position: absolute; inset: 0; display: none; flex-direction: column; align-items: flex-start; gap: 14px; padding: calc(24px + var(--st)) max(24px, 8vw) calc(24px + var(--sb)); overflow-y: auto; pointer-events: auto; background: linear-gradient(90deg, rgba(5, 7, 8, .88), rgba(5, 7, 8, .45) 55%, rgba(5, 7, 8, .1)); }
 #screens section.show { display: flex; }
-#screens section > :first-child { margin-top: auto; } #screens section > :last-child { margin-bottom: auto; }
+#screens section > :first-child, #screens section > .back + * { margin-top: auto; }
+#screens section:has(> .back) { padding-top: calc(64px + var(--st)); } #screens section > :last-child { margin-bottom: auto; }
 h1 { margin: 0; font-size: clamp(46px, min(11vw, 15vh), 104px); line-height: .88; font-weight: 700; text-shadow: 0 4px 30px rgba(0, 0, 0, .7); }
 h2 { margin: 0; font-size: clamp(30px, 6vw, 48px); line-height: 1; }
 p { margin: 0; } .lead { max-width: 440px; font-size: 18px; line-height: 1.4; } .dim, .eyebrow { color: var(--dim); font-size: 15px; } .eyebrow { color: var(--amber); }

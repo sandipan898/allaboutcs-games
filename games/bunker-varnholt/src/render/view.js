@@ -230,8 +230,9 @@ export async function createView(canvas, gl) {
       for (let r = 1; r < N; r++) { level.mains[r] = s.power; }
     },
     powerOn() { powerT = 0; },
-    shake(k) { trauma = Math.min(1, trauma + k); },
-    hurt(k) { hurt = Math.min(1, hurt + k); },
+    // A value that is not a number would stick here and turn the whole view black.
+    shake(k) { if (Number.isFinite(k)) trauma = Math.min(1, trauma + k); },
+    hurt(k) { if (Number.isFinite(k)) hurt = Math.min(1, hurt + k); },
     slabDown(i) { slabs[i].v = 0.001; slabs[i].y = LEVEL.slabs[i].y + 4.2; },
     // Points the camera. `look` is where the player is aiming right now, which can
     // be newer than the last step of the rules.

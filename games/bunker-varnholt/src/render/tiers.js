@@ -18,6 +18,8 @@ export function guessTier(gl) {
   let top = 'high';
   if (/swiftshader|llvmpipe|software|basic render/.test(gpu)) top = 'low';
   else if ((navigator.deviceMemory || 8) <= 2 || cores <= 2 || gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) top = 'low';
+  // Measured on a UHD 620 at 1896x988: Low holds 60 fps, Medium falls to 33 with stutters.
+  else if (/intel.*\bu?hd graphics/.test(gpu)) top = 'low';
   else if (phone) tier = /adreno \(tm\) (6[4-9]|7|8)\d|apple gpu|immortalis|mali-g(7[7-9]|[67]1\d)/.test(gpu) ? 'medium' : 'low';
   else if (/nvidia|geforce|\brtx\b|\bgtx\b|radeon (rx|pro)|apple m\d/.test(gpu)) tier = 'high';
   return { tier, top, name };
