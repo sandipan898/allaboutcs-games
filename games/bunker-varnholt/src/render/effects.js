@@ -38,7 +38,7 @@ const BLEND = { transparent: true, depthWrite: false, blending: THREE.CustomBlen
 const PART_VERT = /* glsl */ `
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; attribute vec4 iD;
 uniform float uTime;
-varying vec2 vP; varying vec4 vC; varying float vK; flat varying float vType;
+varying vec2 vP; varying vec4 vC; varying float vK; flat varying float vType; flat varying float vClose;
 void main() {
   float age = uTime - iA.w;
   float k = age / iB.w;
@@ -48,6 +48,8 @@ void main() {
   float t = drag > 0.0 ? (1.0 - exp(-drag * age)) / drag : age;
   vec3 p = iA.xyz + iB.xyz * t + vec3(0.0, -0.5 * iD.y * age * age, 0.0);
   vec4 mv = viewMatrix * vec4(p, 1.0);
+  // Smoke and steam thin out next to the eye instead of filling the screen.
+  vClose = iD.x > 0.5 && iD.x < 1.5 ? smoothstep(0.4, 3.0, -mv.z) : 1.0;
   float size = iC.w;
   if (iD.x < 0.5) {
     // Sparks stretch along their motion.
@@ -65,7 +67,7 @@ void main() {
 }`;
 
 const PART_FRAG = /* glsl */ `
-varying vec2 vP; varying vec4 vC; varying float vK; flat varying float vType;
+varying vec2 vP; varying vec4 vC; varying float vK; flat varying float vType; flat varying float vClose;
 void main() {
   float r = length(vP);
   vec3 col = vC.rgb;
@@ -85,6 +87,7 @@ void main() {
     a = step(abs(vP.x) * 0.8 + abs(vP.y), 0.9) * (1.0 - vK * vK);
     cover = 1.0;
   }
+  a *= vClose;
   // Fade after the tone curve where the screen is written directly: fading first
   // would let the curve brighten thin smoke until it glows.
   gl_FragColor = vec4(col, 1.0);
