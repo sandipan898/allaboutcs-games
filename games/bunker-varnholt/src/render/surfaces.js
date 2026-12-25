@@ -10,9 +10,7 @@ export const TILE = [3, 2, 1.6, 4, 1, 5, 1.2, 1.5, 1];
 
 const FRAG = /* glsl */ `
 precision highp float;
-uniform int uLayer;
 uniform bool uRelief;
-uniform float uSize;
 varying vec2 vUv;
 
 float hash(vec2 p) {
@@ -43,7 +41,7 @@ Surf surf(vec2 uv) {
   float big = fbm(uv, vec2(3.0));
   float fine = fbm(uv + 0.37, vec2(24.0));
   float grit = vn(uv * 256.0, vec2(256.0));
-  if (uLayer == 0) {
+#if LAYER == 0
     // Concrete cast against boards, with tie holes, drips and hairline cracks.
     vec2 b = vec2(uv.x * 2.0, uv.y * 10.0);
     float board = hash(vec2(3.0, mod(floor(b.y), 10.0)));
@@ -59,7 +57,7 @@ Surf surf(vec2 uv) {
     s.col *= mix(1.0, 0.68, smoothstep(0.52, 0.72, drip));
     s.col *= mix(0.62, 1.0, seam) * mix(0.35, 1.0, hole) * (1.0 - crack * 0.6);
     s.rough = 0.86 - 0.22 * smoothstep(0.55, 0.75, drip) + 0.08 * grit;
-  } else if (uLayer == 1) {
+#elif LAYER == 1
     // Riveted steel plates with rust creeping in from the edges.
     vec2 n = vec2(2.0, 2.0);
     vec2 e = grid(uv + vec2(floor(mod(uv.y * 2.0, 2.0)) * 0.25, 0.0), n);
@@ -74,7 +72,7 @@ Surf surf(vec2 uv) {
     s.col = mix(vec3(0.33, 0.36, 0.35) * (0.8 + id * 0.3), vec3(0.42, 0.19, 0.085) * (0.5 + fine), rust);
     s.col *= (0.72 + 0.5 * fine) * mix(0.25, 1.0, gap);
     s.rough = mix(0.42 + 0.2 * fine, 0.92, rust);
-  } else if (uLayer == 2) {
+#elif LAYER == 2
     // Glazed tiles, some cracked, some dirty.
     vec2 n = vec2(8.0);
     vec2 id = mod(floor(uv * n), n);
@@ -90,7 +88,7 @@ Surf surf(vec2 uv) {
     s.col = mix(s.col, vec3(0.34, 0.33, 0.29) * (0.6 + fine), max(broken, dirt * 0.55));
     s.col *= mix(0.42, 1.0, grout) * (1.0 - crack * 0.6);
     s.rough = mix(0.9, mix(0.16 + dirt * 0.4, 0.9, broken), grout);
-  } else if (uLayer == 3) {
+#elif LAYER == 3
     // Poured floor: worn slabs, damp patches, oil.
     vec2 e = grid(uv, vec2(2.0));
     float joint = smoothstep(0.004, 0.012, min(e.x, e.y));
@@ -101,7 +99,7 @@ Surf surf(vec2 uv) {
     s.h = mix(s.h, 0.62, damp * 0.7);
     s.col = vec3(0.36, 0.35, 0.33) * (0.65 + 0.7 * wear) * mix(1.0, 0.55, damp) * mix(0.4, 1.0, joint) * (1.0 - crack * 0.5);
     s.rough = mix(0.8 + 0.1 * grit, 0.12, damp);
-  } else if (uLayer == 4) {
+#elif LAYER == 4
     // Chequer plate.
     vec2 p = uv * 10.0;
     vec2 c = floor(p);
@@ -113,7 +111,7 @@ Surf surf(vec2 uv) {
     s.h = 0.4 + 0.4 * lug + 0.05 * fine;
     s.col = mix(vec3(0.30, 0.31, 0.32), vec3(0.34, 0.18, 0.10), rust * 0.75) * (0.55 + 0.4 * lug + 0.4 * fine);
     s.rough = mix(0.36, 0.8, rust) - 0.1 * lug;
-  } else if (uLayer == 5) {
+#elif LAYER == 5
     // Blasted rock.
     float a = ridge(uv, vec2(3.0));
     float b = ridge(uv + 0.5, vec2(8.0));
@@ -121,7 +119,7 @@ Surf surf(vec2 uv) {
     s.h = 0.1 + 0.42 * a + 0.22 * b + 0.18 * c + 0.12 * fine;
     s.col = mix(vec3(0.20, 0.205, 0.215), vec3(0.42, 0.40, 0.37), smoothstep(0.35, 0.95, s.h)) * (0.7 + 0.5 * fine);
     s.rough = 0.95 - 0.3 * smoothstep(0.55, 0.7, big);
-  } else if (uLayer == 6) {
+#elif LAYER == 6
     // Planks.
     float n = 6.0;
     float id = hash(vec2(floor(uv.y * n), 7.0));
@@ -131,34 +129,48 @@ Surf surf(vec2 uv) {
     s.h = mix(0.2, 0.6 + 0.15 * grain + 0.06 * ring, seam);
     s.col = mix(vec3(0.33, 0.215, 0.115), vec3(0.50, 0.36, 0.21), grain * 0.7 + 0.25 * ring) * (0.75 + 0.4 * id) * mix(0.25, 1.0, seam);
     s.rough = 0.82;
-  } else if (uLayer == 7) {
+#elif LAYER == 7
     // Hazard stripes, scuffed.
     float st = step(0.5, fract((uv.x + uv.y) * 4.0));
     float worn = smoothstep(0.5, 0.66, fbm(uv, vec2(10.0)));
     s.h = 0.6 - worn * 0.08 + fine * 0.05;
     s.col = mix(mix(vec3(0.05), vec3(0.72, 0.50, 0.06), st), vec3(0.28, 0.28, 0.28), worn) * (0.7 + 0.5 * fine);
     s.rough = 0.5 + 0.3 * worn;
-  } else {
+#else
     // Painted metal, neutral grey: vertex colours tint it.
     float chip = smoothstep(0.70, 0.76, fbm(uv + 0.7, vec2(9.0)));
     float scratch = smoothstep(0.93, 1.0, vn(vec2(uv.x * 160.0 + uv.y * 24.0, uv.y * 6.0), vec2(160.0, 6.0)));
     s.h = 0.6 + 0.05 * fine - chip * 0.1 - scratch * 0.03;
     s.col = vec3(0.86) * (0.78 + 0.34 * big + 0.12 * fine) * (1.0 - 0.4 * chip) + scratch * 0.07;
     s.rough = 0.5 + 0.25 * fine + 0.2 * chip;
-  }
+#endif
   return s;
 }
 
 void main() {
   Surf s = surf(vUv);
   if (!uRelief) { gl_FragColor = vec4(sqrt(clamp(s.col, 0.0, 1.0)), clamp(s.h, 0.0, 1.0)); return; }
-  float e = 1.0 / uSize;
-  float dx = surf(vUv + vec2(e, 0.0)).h - surf(vUv - vec2(e, 0.0)).h;
-  float dy = surf(vUv + vec2(0.0, e)).h - surf(vUv - vec2(0.0, e)).h;
-  float k = uSize / 512.0 * (uLayer == 5 ? 9.0 : uLayer == 8 ? 3.0 : 5.0);
+  // Height in 16 bits, for the relief pass below.
+  float h = clamp(s.h * 0.5, 0.0, 0.9999) * 255.0;
+  gl_FragColor = vec4(floor(h) / 255.0, fract(h), clamp(s.rough, 0.0, 1.0), 1.0);
+}`;
+
+const RELIEF = /* glsl */ `
+uniform sampler2D uPack;
+uniform float uSize;
+uniform float uDepth;
+float height(ivec2 p) {
+  int n = int(uSize);
+  vec2 q = texelFetch(uPack, (p + n) % n, 0).rg;
+  return (q.x * 255.0 + q.y) / 255.0 * 2.0;
+}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float dx = height(p + ivec2(1, 0)) - height(p - ivec2(1, 0));
+  float dy = height(p + ivec2(0, 1)) - height(p - ivec2(0, 1));
+  float k = uSize / 512.0 * uDepth;
   vec3 n = normalize(vec3(-dx * k, -dy * k, 1.0));
-  float ao = clamp(0.45 + s.h, 0.0, 1.0);
-  gl_FragColor = vec4(n.xy * 0.5 + 0.5, clamp(s.rough, 0.0, 1.0), ao);
+  gl_FragColor = vec4(n.xy * 0.5 + 0.5, texelFetch(uPack, p, 0).b, clamp(0.45 + height(p), 0.0, 1.0));
 }`;
 
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -174,8 +186,17 @@ export function fullscreen(material) {
 
 export const flatCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-export function drawSurfaces(renderer, size, withRelief) {
-  const make = () => {
+// One small program for each surface. A single program for all of them took
+// Windows about ten seconds to compile. Kept, so changing quality is quick.
+export function createSurfaces(renderer) {
+  const flat = { vertexShader: VERT, depthTest: false, depthWrite: false, toneMapped: false };
+  const uRelief = { value: false };
+  const layers = Array.from({ length: LAYERS }, (_, i) => new THREE.ShaderMaterial({ ...flat, fragmentShader: FRAG, defines: { LAYER: i }, uniforms: { uRelief } }));
+  const relief = new THREE.ShaderMaterial({ ...flat, fragmentShader: RELIEF, uniforms: { uPack: { value: null }, uSize: { value: 1 }, uDepth: { value: 5 } } });
+  const quad = fullscreen(layers[0]);
+  const scene = new THREE.Scene();
+  for (const m of [...layers, relief]) scene.add(new THREE.Mesh(quad.geometry, m));
+  const make = (size) => {
     const rt = new THREE.WebGLArrayRenderTarget(size, size, LAYERS, { depthBuffer: false, generateMipmaps: true });
     const t = rt.texture;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -184,27 +205,50 @@ export function drawSurfaces(renderer, size, withRelief) {
     t.anisotropy = Math.min(size > 512 ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
     return rt;
   };
-  const material = new THREE.ShaderMaterial({
-    vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false, toneMapped: false,
-    uniforms: { uLayer: { value: 0 }, uRelief: { value: false }, uSize: { value: size } },
-  });
-  const quad = fullscreen(material);
-  const targets = [make()];
-  if (withRelief) targets.push(make());
-  targets.forEach((rt, k) => {
-    material.uniforms.uRelief.value = k === 1;
-    for (let layer = 0; layer < LAYERS; layer++) {
-      // Building mipmaps after every layer would redo the same work nine times.
-      rt.texture.generateMipmaps = layer === LAYERS - 1;
-      material.uniforms.uLayer.value = layer;
-      renderer.setRenderTarget(rt, layer);
-      renderer.render(quad, flatCamera);
-    }
-  });
+  const pass = (material, target, layer) => {
+    quad.material = material;
+    renderer.setRenderTarget(target, layer);
+    renderer.render(quad, flatCamera);
+  };
+  return {
+    scene,
+    draw(size, withRelief) {
+      const color = make(size);
+      const bumps = withRelief ? make(size) : null;
+      const pack = withRelief ? new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null;
+      for (let i = 0; i < LAYERS; i++) {
+        // Building mipmaps after every layer would redo the same work nine times.
+        color.texture.generateMipmaps = i === LAYERS - 1;
+        uRelief.value = false;
+        pass(layers[i], color, i);
+        if (!withRelief) continue;
+        bumps.texture.generateMipmaps = i === LAYERS - 1;
+        uRelief.value = true;
+        pass(layers[i], pack, 0);
+        relief.uniforms.uPack.value = pack.texture;
+        relief.uniforms.uSize.value = size;
+        relief.uniforms.uDepth.value = i === 5 ? 9 : i === 8 ? 3 : 5;
+        pass(relief, bumps, i);
+      }
+      renderer.setRenderTarget(null);
+      pack?.dispose();
+      return { color: color.texture, relief: bumps?.texture || null, dispose() { color.dispose(); bumps?.dispose(); } };
+    },
+  };
+}
+
+// Compiles everything in a scene side by side, without freezing the page.
+export async function compileAll(renderer, scene, camera, target, step = () => {}) {
+  renderer.setRenderTarget(target);
+  const waiting = new Set();
+  for (const m of renderer.compile(scene, camera)) for (const p of renderer.properties.get(m).programs?.values() || []) waiting.add(p);
   renderer.setRenderTarget(null);
-  quad.geometry.dispose();
-  material.dispose();
-  return { color: targets[0].texture, relief: targets[1]?.texture || null, dispose: () => targets.forEach((t) => t.dispose()) };
+  const total = waiting.size;
+  while (waiting.size) {
+    for (const p of waiting) if (p.isReady()) waiting.delete(p);
+    step(1 - waiting.size / Math.max(1, total));
+    if (waiting.size) await new Promise((r) => { setTimeout(r, 16); });
+  }
 }
 
 // The downloaded lightmap is three grey pictures on top of each other. Fold them

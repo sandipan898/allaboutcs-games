@@ -449,13 +449,23 @@ async function boot() {
   only('load');
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: true, stencil: false, powerPreference: 'high-performance' });
   if (!gl) { sorry('The game needs WebGL 2, which this browser does not offer. Try the newest version of Chrome, Edge, Firefox or Safari.'); return; }
-  view = await createView(canvas, gl);
+  const t0 = performance.now();
+  const progress = (text, k) => { $('loadText').textContent = `${text}\u2026`; $('loadBar').style.transform = `scaleX(${k.toFixed(3)})`; };
+  view = await createView(canvas, gl, progress);
+  const t1 = performance.now();
   quality = createQuality(gl, view);
   quality.choose();
   fillSettings();
   fillHelp();
+  const t2 = performance.now();
   hud.onLine((who, text, t) => audio.line(who, text, t));
+  s = createMission({ difficulty: 'easy', checkpoint: 0 });
+  view.begin(s, physics);
+  view.fx.beginFrame();
+  await view.warm(s);
+  const t3 = performance.now();
   toMenu();
+  quality.loaded = `load ${((t3 - t0) / 1000).toFixed(1)} s: surface shaders ${(t1 - t0).toFixed(0)}, drawing ${(t2 - t1).toFixed(0)}, scene shaders ${(t3 - t2).toFixed(0)} ms`;
   addEventListener('resize', () => view.resize());
   screen.orientation?.addEventListener?.('change', () => setTimeout(() => view.resize(), 200));
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });

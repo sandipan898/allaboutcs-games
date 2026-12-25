@@ -40,6 +40,7 @@ export function createQuality(gl, view) {
 
   const q = {
     guess,
+    loaded: '',
     choose() {
       if (!auto()) { change(forced || settings.quality, 1); return; }
       const known = store.tier?.gpu === guess.name ? store.tier.good : null;
@@ -95,7 +96,7 @@ export function createQuality(gl, view) {
       const { render } = view.renderer.info;
       return `${(1000 / avg).toFixed(0)} fps   worst 1%: ${(1000 / bad).toFixed(0)} fps   frame ${avg.toFixed(1)} ms${gpu ? `   GPU ${gpu.toFixed(1)} ms` : ''}\n`
         + `quality ${view.tier.name}${auto() ? ' (automatic)' : ' (fixed)'}   ${view.size.w}x${view.size.h}   scale ${view.scale.toFixed(2)}\n`
-        + `${render.calls} draws   ${(render.triangles / 1000).toFixed(0)}k triangles\n${guess.name}`;
+        + `${render.calls} draws   ${(render.triangles / 1000).toFixed(0)}k triangles\n${guess.name}\n${q.loaded}`;
     },
   };
   return q;

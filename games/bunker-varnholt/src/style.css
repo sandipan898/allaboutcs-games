@@ -19,6 +19,8 @@ body.play #hud, body.pause #hud, body.dead #hud { opacity: 1; }
 body.pause #hud, body.dead #hud { opacity: .25; }
 .bar { height: 5px; background: rgba(0, 0, 0, .55); overflow: hidden; }
 .bar i { display: block; height: 100%; width: 100%; background: var(--ink); transform-origin: left; }
+[data-screen="load"] .bar { width: min(100%, 300px); }
+[data-screen="load"] .bar i { transform: scaleX(0); background: var(--amber); }
 
 #cross { position: absolute; left: 50%; top: 50%; --gap: 6px; opacity: .9; transition: opacity .12s; }
 #cross.aim { opacity: .25; }

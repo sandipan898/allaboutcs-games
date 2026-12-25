@@ -91,6 +91,8 @@ export function createPost(renderer) {
   };
   const final = mk(FINAL, u);
   const quad = fullscreen(final);
+  const scene = new THREE.Scene();
+  for (const m of [down, up, final]) scene.add(new THREE.Mesh(quad.geometry, m));
   let main = null;
   let mips = [];
   const draw = (material, target) => {
@@ -99,7 +101,7 @@ export function createPost(renderer) {
     renderer.render(quad, flatCamera);
   };
   return {
-    uniforms: u,
+    uniforms: u, scene,
     get target() { return main; },
     resize(w, h, tier) {
       main?.dispose();

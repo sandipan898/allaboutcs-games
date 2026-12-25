@@ -6,7 +6,7 @@ import { roomAt, cellAt, inGrid } from '../sim/world.js';
 import lightUrl from '../assets/lightmap.webp?url';
 import lightInfo from '../lightmap.json';
 import { TIERS } from './tiers.js';
-import { drawSurfaces, foldLightmap } from './surfaces.js';
+import { createSurfaces, compileAll, flatCamera, foldLightmap } from './surfaces.js';
 import { createMaterials } from './materials.js';
 import { atlas, buildRooms, roomMap, visibleRooms } from './levelmesh.js';
 import { buildProps } from './props.js';
@@ -23,14 +23,19 @@ const col = (hex) => new THREE.Color(hex);
 const MAINS = { quiet: 0xbfe6d2, lab: 0xcff2e2, armoury: 0xffe2b0, core: 0xb8d8ff, service: 0xffd9a0, lift: 0xffe9c8 };
 const PAINTS = { tunnel: 0x5c6a4a, guard: 0x5a6b4c, landing: 0x5f5436, generator: 0x6b5a2e, stores: 0x35586a, armoury: 0x6b2f22, quiet: 0x3f6b5f, lab: 0x3f7468, descent: 0x6b3a22, core: 0x32414a, service: 0x5a4a34, lift: 0x5a5a4a };
 
-export async function createView(canvas, gl) {
+export async function createView(canvas, gl, progress = () => {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.info.autoReset = false;
+  // Asking for shader logs makes the page wait for each compile.
+  renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 120);
   camera.rotation.order = 'YXZ';
   scene.add(camera);
+
+  const painter = createSurfaces(renderer);
+  await compileAll(renderer, painter.scene, flatCamera, null, (k) => progress('Mixing the concrete', k * 0.45));
 
   const materials = createMaterials();
   const { shared } = materials;
@@ -184,7 +189,7 @@ export async function createView(canvas, gl) {
     setTier(id) {
       tier = TIERS[id];
       const old = surfaces;
-      surfaces = drawSurfaces(renderer, tier.surf, tier.relief);
+      surfaces = painter.draw(tier.surf, tier.relief);
       old?.dispose();
       shared.uSurf.value = surfaces.color;
       shared.uRelief.value = surfaces.relief;
@@ -217,6 +222,16 @@ export async function createView(canvas, gl) {
       if (camera.aspect < 1) baseFov = Math.max(baseFov, 84);
       camera.updateProjectionMatrix();
       post.resize(size.w, size.h, tier);
+    },
+    // Gets every shader ready before the first frame needs it.
+    async warm(s) {
+      actors.update(s, 0, () => true);
+      const step = (k) => progress('Winding the clockwork', 0.5 + k * 0.5);
+      if (tier.post) await compileAll(renderer, post.scene, flatCamera, null);
+      await compileAll(renderer, scene, camera, tier.post ? post.target : null, step);
+      const p = s.player;
+      view.aim(p, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: 0 }, 0, 0);
+      view.draw(s, 0);
     },
     begin(s, physics) {
       props.reset(s.world.obs);
