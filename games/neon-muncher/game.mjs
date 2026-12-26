@@ -1,15 +1,15 @@
 import {
   COLS, ROWS, TILE, UP, DOWN, LEFT, RIGHT,
   SPEED_PRESETS, DIFF_PRESETS, GHOST_DEFS,
-  createMatch, begin, step, applySettings, speedMeter,
+  createMatch, begin, step, loadLevel, applySettings, speedMeter, lightValue, setGrid,
 } from './sim.mjs';
 
 const SETTINGS_KEY = 'neonMuncher.settings.v1';
 const BEST_KEY = 'neonMuncher.best.v1';
 const HISTORY_KEY = 'neonMuncher.history.v1';
 const STEP = 1 / 120;
-const GRID_ZOOM = [1, 1, 1, 1];
 const GRID_LABEL = ['Wide', 'Classic', 'Near', 'Close'];
+const GRID_HINT = ['big pieces', 'classic size', 'smaller pieces', 'tiny pieces'];
 
 const canvas = document.getElementById('game');
 const wrap = document.getElementById('boardWrap');
@@ -50,7 +50,9 @@ let best = loadBest();
 let history = loadHistory();
 let historyTab = 'top';
 let lastEntry = null;
-let state = createMatch({ speedIndex: settings.speed, diffIndex: settings.difficulty });
+let state = createMatch({ speedIndex: settings.speed, diffIndex: settings.difficulty, gridIndex: settings.grid });
+function boardCols() { return state.cols || COLS; }
+function boardRows() { return state.rows || ROWS; }
 let wish = null;
 let paused = false;
 let reported = false;
@@ -64,7 +66,6 @@ let view = null;
 let acc = 0;
 let last = 0;
 let shown = {};
-let gridShown = GRID_ZOOM[settings.grid] || GRID_ZOOM[1];
 
 function loadSettings() {
   const base = { speed: 1, difficulty: 1, muted: false, control: 'both', grid: 1, console: false, theme: systemTheme() };
@@ -308,6 +309,7 @@ uniform vec2 u_grid;
 uniform vec2 u_res;
 uniform vec4 u_fit;
 uniform vec4 u_flags;
+uniform vec4 u_more;
 uniform float u_time;
 uniform float u_flash;
 uniform float u_light;
@@ -388,6 +390,23 @@ void main(){
     if(id>4.5 && id<5.5){
       col+=mix(vec3(0.15,0.35,0.7), vec3(0.25,0.32,0.5), day)*mix(0.12,0.16,day);
     }
+    if(id>8.5 && id<9.5 && u_more.x>0.5){
+      float pud=length(l*vec2(1.05,1.35))-0.3;
+      col=mix(col, vec3(0.42,0.1,0.62), smoothstep(0.1,-0.12,pud));
+      col+=vec3(0.7,0.3,1.0)*exp(-abs(pud)*5.0)*0.25;
+    }
+    if(id>9.5 && id<10.5 && u_more.y>0.5){
+      float dia=abs(l.x)+abs(l.y)-0.2;
+      col=mix(col, vec3(0.25,1.0,0.82), smoothstep(0.08,0.0,dia));
+      col+=vec3(0.4,1.0,0.85)*exp(-abs(dia)*6.0)*0.35;
+    }
+    if(id>10.5 && id<11.5 && u_more.z>0.5){
+      float w=sin(u_time*(3.1+u_more.w*0.28)+tile.x*1.3+tile.y*0.7);
+      float hot=smoothstep(0.05,0.35,w);
+      float core=length(l)-0.16;
+      col=mix(col, mix(vec3(0.12,0.22,0.45), vec3(1.0,0.92,0.35), hot), 0.45);
+      if(core<0.0) col=mix(vec3(0.45,0.7,1.0), vec3(1.0,0.95,0.55), hot);
+    }
   }
   float vig=smoothstep(1.25,0.55,length(m));
   col*=mix(0.92,1.0,vig);
@@ -430,8 +449,10 @@ void main(){
   vec3 col=v_col;
   float extra=0.0;
   if(kind<0.5){
-    d=length(p)-0.34;
+    float prize=step(0.5, v_aux);
+    d=length(p)-(0.32+prize*0.1);
     col=mix(vec3(1.0,0.94,0.78), vec3(0.86,0.42,0.02), step(0.5,u_light));
+    col=mix(col, vec3(1.0,0.78,0.16), prize);
     col+=vec3(1.0)*smoothstep(0.28,0.0,length(p-vec2(-0.1,0.12)))*0.55;
   } else if(kind<1.5){
     float pulse=0.5+0.5*sin(u_time*6.5);
@@ -441,23 +462,26 @@ void main(){
     col=mix(vec3(1.0,0.95,0.8), vec3(1.0,0.55,0.85), 0.35+0.35*pulse);
     extra=0.25*pulse;
   } else if(kind<2.5){
-    float ang=atan(p.y,p.x)+v_aux;
+    float ca=cos(v_aux);
+    float sa=sin(v_aux);
+    vec2 faceDir=vec2(ca, -sa);
+    vec2 side=vec2(-faceDir.y, faceDir.x);
+    if(side.y<0.0) side=-side;
+    vec2 upDir=side;
+    float faceAng=atan(faceDir.y, faceDir.x);
+    float ang=atan(p.y,p.x)-faceAng;
     ang=mod(ang+3.14159265, 6.2831853)-3.14159265;
     float mouth=clamp(v_aux2, 0.02, 1.2);
     float body=length(p)-0.72;
     float bite=mouth-abs(ang);
     float pac=max(body, bite);
     d=pac;
-    float ca=cos(v_aux);
-    float sa=sin(v_aux);
-    vec2 faceDir=vec2(ca, -sa);
-    vec2 upDir=vec2(sa, ca);
-    vec2 eyeC=faceDir*-0.12+upDir*0.22;
-    vec2 pupilAt=eyeC+faceDir*0.07;
+    vec2 eyeC=faceDir*-0.14+upDir*0.26;
+    vec2 pupilAt=eyeC+faceDir*0.08;
     float munchEye=length(p-eyeC)-0.2;
     float munchPupil=length(p-pupilAt)-0.09;
     float munchGlint=length(p-eyeC-upDir*0.06+faceDir*0.02)-0.045;
-    float cheek=length(p-(eyeC+faceDir*0.28))-0.09;
+    float cheek=length(p-(eyeC+faceDir*0.22))-0.09;
     col=mix(vec3(1.0,0.9,0.22), vec3(1.0,0.55,0.02), smoothstep(-0.35,0.7,dot(p,faceDir)));
     col=mix(col, vec3(1.0,0.98,0.72), smoothstep(0.02,-0.16,body)*0.7);
     if(body<0.0 && pac>0.0) col=mix(vec3(0.45,0.05,0.1), vec3(1.0,0.42,0.16), smoothstep(mouth,0.0,abs(ang)));
@@ -598,7 +622,7 @@ class View {
       for (const name of names) out[name] = gl.getUniformLocation(prog, name);
       return out;
     };
-    this.mazeU = grab(this.mazeProg, ['u_grid', 'u_res', 'u_fit', 'u_time', 'u_flash', 'u_light', 'u_flags', 'u_tiles']);
+    this.mazeU = grab(this.mazeProg, ['u_grid', 'u_res', 'u_fit', 'u_time', 'u_flash', 'u_light', 'u_flags', 'u_more', 'u_tiles']);
     this.mazeAttr = gl.getAttribLocation(this.mazeProg, 'a_pos');
     this.spriteU = grab(this.spriteProg, ['u_grid', 'u_fit', 'u_time', 'u_light']);
     this.spriteAttr = [
@@ -632,14 +656,14 @@ class View {
   computeFit(zoom, shakeX, shakeY) {
     const w = this.canvas.width;
     const h = this.canvas.height;
-    const z = Math.min(1, zoom * gridShown);
+    const z = Math.min(1, zoom);
     this.fit = [z, z, (shakeX / w) * 2, (shakeY / h) * 2];
   }
   upload(base, mazeIndex) {
     if (!this.gl || this.tileMaze === mazeIndex) return;
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, COLS, ROWS, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, base);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, boardCols(), boardRows(), 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, base);
     this.tileMaze = mazeIndex;
   }
   push(cx, cy, size, kind, aux, aux2, r, g, b) {
@@ -679,7 +703,7 @@ class View {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.tri);
     gl.enableVertexAttribArray(this.mazeAttr);
     gl.vertexAttribPointer(this.mazeAttr, 2, gl.FLOAT, false, 0, 0);
-    gl.uniform2f(mu.u_grid, COLS, ROWS);
+    gl.uniform2f(mu.u_grid, boardCols(), boardRows());
     gl.uniform2f(mu.u_res, w, h);
     gl.uniform4fv(mu.u_fit, this.fit);
     gl.uniform1f(mu.u_time, state.time);
@@ -687,6 +711,8 @@ class View {
     gl.uniform1f(mu.u_light, day);
     gl.uniform4f(mu.u_flags,
       state.hazards.ice ? 1 : 0, state.hazards.rift ? 1 : 0, state.hazards.phase ? 1 : 0, state.hazards.shutter ? 1 : 0);
+    gl.uniform4f(mu.u_more,
+      state.hazards.tar ? 1 : 0, state.hazards.boost ? 1 : 0, state.hazards.volt ? 1 : 0, state.diffIndex || 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.uniform1i(mu.u_tiles, 0);
@@ -705,7 +731,7 @@ class View {
       gl.enableVertexAttribArray(attr);
       gl.vertexAttribPointer(attr, size, gl.FLOAT, false, stride, off);
     }
-    gl.uniform2f(su.u_grid, COLS, ROWS);
+    gl.uniform2f(su.u_grid, boardCols(), boardRows());
     gl.uniform4fv(su.u_fit, this.fit);
     gl.uniform1f(su.u_time, state.time);
     gl.uniform1f(su.u_light, day);
@@ -720,9 +746,25 @@ class View {
     ctx.fillStyle = day ? '#f6f1e6' : '#070814';
     ctx.fillRect(0, 0, w, h);
     const base = state.base;
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < COLS; x++) {
-        if (base[y * COLS + x] !== TILE.WALL) continue;
+    const cols = boardCols();
+    const rows = boardRows();
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const id = base[y * cols + x];
+        if (id !== TILE.WALL) {
+          const hazards = state.hazards;
+          let fill = '';
+          if (id === TILE.TAR && hazards.tar) fill = 'rgba(120, 40, 170, 0.55)';
+          else if (id === TILE.BOOST && hazards.boost) fill = 'rgba(40, 230, 190, 0.7)';
+          else if (id === TILE.VOLT && hazards.volt) fill = 'rgba(255, 220, 80, 0.45)';
+          else if (id === TILE.ICE && hazards.ice) fill = 'rgba(80, 170, 255, 0.28)';
+          if (!fill) continue;
+          const p = this.px(x, y);
+          const q = this.px(x + 1, y + 1);
+          ctx.fillStyle = fill;
+          ctx.fillRect(p[0], p[1], q[0] - p[0], q[1] - p[1]);
+          continue;
+        }
         const p = this.px(x, y);
         const q = this.px(x + 1, y + 1);
         const rw = q[0] - p[0];
@@ -757,15 +799,20 @@ class View {
         ctx.moveTo(cx, cy);
         ctx.arc(cx, cy, rad, aux + mouth, aux + Math.PI * 2 - mouth);
         ctx.fill();
-        const ex = cx - Math.cos(aux) * rad * 0.22 + Math.sin(aux) * rad * 0.2;
-        const ey = cy - Math.sin(aux) * rad * 0.22 - Math.cos(aux) * rad * 0.2;
+        const cax = Math.cos(aux);
+        const say = Math.sin(aux);
+        let sx = -say;
+        let sy = cax;
+        if (sy > 0) { sx = -sx; sy = -sy; }
+        const ex = cx + (-cax * 0.16 + sx * 0.26) * rad;
+        const ey = cy + (-say * 0.16 + sy * 0.26) * rad;
         ctx.fillStyle = '#fff';
         ctx.beginPath();
         ctx.arc(ex, ey, rad * 0.16, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#1a1208';
         ctx.beginPath();
-        ctx.arc(ex + Math.cos(aux) * rad * 0.05, ey + Math.sin(aux) * rad * 0.05, rad * 0.07, 0, Math.PI * 2);
+        ctx.arc(ex + cax * rad * 0.07, ey + say * rad * 0.07, rad * 0.07, 0, Math.PI * 2);
         ctx.fill();
       } else if (kind > 2.5 && kind < 5.5) {
         ctx.arc(cx, cy - rad * 0.05, rad * 0.85, Math.PI, 0);
@@ -794,8 +841,8 @@ class View {
     }
   }
   px(tx, ty) {
-    const mX = (tx / COLS) * 2 - 1;
-    const mY = 1 - (ty / ROWS) * 2;
+    const mX = (tx / boardCols()) * 2 - 1;
+    const mY = 1 - (ty / boardRows()) * 2;
     const nX = mX * this.fit[0] + this.fit[2];
     const nY = mY * this.fit[1] + this.fit[3];
     return [(nX * 0.5 + 0.5) * this.canvas.width, (1 - (nY * 0.5 + 0.5)) * this.canvas.height];
@@ -826,8 +873,9 @@ function zoomFor(s) {
 
 function lerpActor(ent, alpha) {
   let dx = ent.x - ent.px;
-  if (dx > COLS / 2) dx -= COLS;
-  else if (dx < -COLS / 2) dx += COLS;
+  const cols = boardCols();
+  if (dx > cols / 2) dx -= cols;
+  else if (dx < -cols / 2) dx += cols;
   return { x: ent.px + dx * alpha, y: ent.py + (ent.y - ent.py) * alpha };
 }
 
@@ -847,11 +895,15 @@ function buildSprites(view, alpha) {
     }
   }
   const dots = state.dots;
-  for (let y = 0; y < ROWS; y++) {
-    for (let x = 0; x < COLS; x++) {
-      const d = dots[y * COLS + x];
-      if (d === 1) view.push(x + 0.5, y + 0.5, 0.46, 0, 0, 0, 1, 0.94, 0.78);
-      else if (d === 2) view.push(x + 0.5, y + 0.5, 1.15, 1, 0, 0, 1, 0.9, 0.7);
+  const cols = boardCols();
+  const rows = boardRows();
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const d = dots[y * cols + x];
+      if (d === 1 || d === 3) {
+        const prize = d === 3;
+        view.push(x + 0.5, y + 0.5, prize ? 0.62 : 0.46, 0, prize ? 1 : 0, 0, prize ? 1 : 1, prize ? 0.78 : 0.94, prize ? 0.16 : 0.78);
+      } else if (d === 2) view.push(x + 0.5, y + 0.5, 1.15, 1, 0, 0, 1, 0.9, 0.7);
     }
   }
   if (hazards.shutter) {
@@ -934,6 +986,8 @@ function onEvents() {
     if (e.type === 'dot') {
       audio.dot();
       if (particles.length < 50) burst(e.x, e.y, 1, 0.92, 0.7, 2, 2.2);
+    } else if (e.type === 'boost') {
+      floater(e.x, e.y, 'Boost');
     } else if (e.type === 'power') {
       audio.power();
       burst(e.x, e.y, 0.5, 0.7, 1, 16, 4);
@@ -1041,11 +1095,23 @@ function syncHUD() {
     flags.ice ? 'ice' : '',
     flags.rift ? 'rifts' : '',
     flags.crusher ? 'crushers' : '',
+    flags.tar ? 'tar' : '',
     flags.phase ? 'phase' : '',
+    flags.boost ? 'boost' : '',
+    flags.volt ? 'volt' : '',
   ].filter(Boolean).join(' · ');
   setText(ui.diffNow, DIFF_PRESETS[settings.difficulty].label + (extras ? ' · ' + extras : ' · open maze'));
   const gridLabel = GRID_LABEL[settings.grid] || 'Classic';
-  setText(ui.gridNow, gridLabel + ' · fills the canvas');
+  const gridHint = GRID_HINT[settings.grid] || GRID_HINT[1];
+  setText(ui.gridNow, gridLabel + ' · ' + gridHint);
+  paintSettingsLock();
+  const worth = document.getElementById('lightWorth');
+  if (worth) {
+    const now = lightValue(state.level);
+    const gold = flags.prize ? ' Gold lights pay ' + (now * 5) + '.' : '';
+    const climb = now >= 70 ? ' Top rate.' : ' Each level adds 5.';
+    setText(worth, now + ' points.' + gold + climb);
+  }
   paintPad();
   paintLives();
   paintBanner();
@@ -1201,6 +1267,25 @@ function paintSeg(group, value) {
     btn.setAttribute('aria-pressed', btn.getAttribute('data-value') === String(value) ? 'true' : 'false');
   });
 }
+function sessionLive() {
+  return state.mode === 'ready' || state.mode === 'playing' || state.mode === 'dying' || state.mode === 'clearing';
+}
+function paintSettingsLock() {
+  const card = document.querySelector('.settings');
+  if (!card) return;
+  const locked = sessionLive();
+  if (card.classList.contains('is-locked') === locked) return;
+  card.classList.toggle('is-locked', locked);
+  card.querySelectorAll('.seg button').forEach((btn) => {
+    btn.disabled = locked;
+    if (locked) {
+      if (btn.dataset.tip === undefined) btn.dataset.tip = btn.title || '';
+      btn.title = 'Locked until this game ends';
+    } else if (btn.dataset.tip !== undefined) {
+      btn.title = btn.dataset.tip;
+    }
+  });
+}
 function bindSettings() {
   document.querySelectorAll('[data-setting]').forEach((group) => {
     const key = group.getAttribute('data-setting');
@@ -1220,9 +1305,14 @@ function bindSettings() {
     if (!group) return;
     const key = group.getAttribute('data-setting');
     const raw = btn.getAttribute('data-value');
+    if (sessionLive()) return;
     if (key === 'control') settings.control = raw === 'keys' || raw === 'mouse' ? raw : 'both';
     else if (key === 'speed') settings.speed = raw | 0;
-    else if (key === 'grid') settings.grid = clampIndex(raw | 0, 3, 1);
+    else if (key === 'grid') {
+      settings.grid = clampIndex(raw | 0, 3, 1);
+      setGrid(state, settings.grid);
+      layout();
+    }
     else settings.difficulty = raw | 0;
     paintSeg(group, key === 'control' ? settings.control : raw);
     saveSettings();
@@ -1267,8 +1357,8 @@ function dirFromClient(clientX, clientY) {
   const ny = 1 - ((clientY - rect.top) / rect.height) * 2;
   const mX = (nx - fit[2]) / (fit[0] || 1);
   const mY = (ny - fit[3]) / (fit[1] || 1);
-  const tx = (mX * 0.5 + 0.5) * COLS;
-  const ty = (0.5 - mY * 0.5) * ROWS;
+  const tx = (mX * 0.5 + 0.5) * boardCols();
+  const ty = (0.5 - mY * 0.5) * boardRows();
   const dx = tx - state.player.x;
   const dy = ty - state.player.y;
   if (dx * dx + dy * dy < 0.2) return wish;
@@ -1414,6 +1504,23 @@ function pollPad() {
   }
 }
 
+function leaveRun() {
+  paused = false;
+  if (audio.ctx) audio.ctx.resume();
+  wish = null;
+  particles.length = 0;
+  floaters.length = 0;
+  state.score = 0;
+  state.deaths = 0;
+  state.cause = '';
+  state.extra = false;
+  state.runSeed = 0;
+  loadLevel(state, 1, false);
+  state.mode = 'menu';
+  state.shownSpeed = state.speedTo;
+  state.speedU = 1;
+  shown.lives = -1;
+}
 function startGame() {
   audio.unlock();
   audio.start();
@@ -1467,13 +1574,15 @@ function layout() {
   const tuneH = tuneShown ? tune.offsetHeight + 12 : 0;
   const stageStyle = stage ? getComputedStyle(stage) : null;
   const padY = stageStyle ? (parseFloat(stageStyle.paddingTop) || 0) + (parseFloat(stageStyle.paddingBottom) || 0) : 0;
+  const chip = ui.mazeName;
+  const chipH = chip ? chip.offsetHeight + 8 : 0;
   const innerW = contentWidth(stage);
   const availW = Math.max(160, Math.min(innerW || vw, vw - 8));
   if (consoleOn && stage) {
     const w = Math.max(160, Math.floor(contentWidth(stage)));
-    const h = Math.round(w * ROWS / COLS);
+    const h = Math.round(w * boardRows() / boardCols());
     const gap = 10;
-    const need = padY + h + gap + (dpadShown ? dpad.offsetHeight : 0) + 8;
+    const need = padY + chipH + h + gap + (dpadShown ? dpad.offsetHeight : 0) + 8;
     stage.style.minHeight = Math.ceil(need) + 'px';
     wrap.style.width = w + 'px';
     wrap.style.height = h + 'px';
@@ -1482,13 +1591,13 @@ function layout() {
   }
   if (stage) stage.style.minHeight = '';
   const availH = compact
-    ? Math.max(200, vh - top - modeH - dpadH - padY - tuneH - 18)
-    : Math.max(260, vh - (stage ? stage.getBoundingClientRect().top : top) - dpadH - padY - 28);
+    ? Math.max(200, vh - top - modeH - dpadH - padY - tuneH - chipH - 18)
+    : Math.max(260, vh - (stage ? stage.getBoundingClientRect().top : top) - dpadH - padY - chipH - 28);
   let w = Math.floor(availW);
-  let h = Math.round(w * ROWS / COLS);
+  let h = Math.round(w * boardRows() / boardCols());
   if (h > availH) {
     h = Math.floor(availH);
-    w = Math.round(h * COLS / ROWS);
+    w = Math.round(h * boardCols() / boardRows());
   }
   wrap.style.width = w + 'px';
   wrap.style.height = h + 'px';
@@ -1501,8 +1610,6 @@ function frame(now) {
     if (!last) last = now;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    const gz = GRID_ZOOM[settings.grid] || GRID_ZOOM[1];
-    gridShown += (gz - gridShown) * Math.min(1, dt * 5);
     pollPad();
     if (steer === 'mouse' && mouseOn() && state.mode === 'playing' && !paused && overBoard(pointer.x, pointer.y)) {
       setWish(dirFromClient(pointer.x, pointer.y));
@@ -1567,6 +1674,7 @@ function boot() {
     audio.unlock();
     if (a === 'start') startGame();
     else if (a === 'resume') { paused = false; if (audio.ctx) audio.ctx.resume(); }
+    else if (a === 'quit') leaveRun();
   }
   wrap.addEventListener('pointerdown', (e) => {
     const action = e.target.closest ? e.target.closest('[data-action]') : null;

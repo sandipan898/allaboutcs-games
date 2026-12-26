@@ -10,8 +10,53 @@
 // who is hunting whom, and a siren that climbs as the maze empties.
 // Speed and difficulty here ease upward every level instead of jumping.
 
-const COLS = 28;
-const ROWS = 31;
+// Board density works like Neon Serpent: the stage stays the same, and Wide → Close
+// adds cells so every wall, light, and muncher gets smaller. Classic is the 28×31 maze.
+const GRID_BOARDS = Object.freeze([
+  { cols: 20, rows: 22 },
+  { cols: 28, rows: 31 },
+  { cols: 36, rows: 40 },
+  { cols: 44, rows: 49 },
+]);
+let COLS = GRID_BOARDS[1].cols;
+let ROWS = GRID_BOARDS[1].rows;
+
+function applyGrid(index) {
+  const g = GRID_BOARDS[clampIndex(index, 3, 1)];
+  COLS = g.cols;
+  ROWS = g.rows;
+  return g;
+}
+
+function bindBoard(state) {
+  if (state && state.cols) {
+    COLS = state.cols;
+    ROWS = state.rows;
+  }
+}
+
+// Scale a classic 28×31 coordinate onto the active board. Identity at Classic.
+function sx(n) { return Math.max(1, Math.round(n * COLS / 28)); }
+function sy(n) { return Math.max(1, Math.round(n * ROWS / 31)); }
+
+function houseGeom() {
+  const w = 8;
+  const h = 5;
+  const x0 = Math.floor((COLS - w) / 2);
+  const y0 = Math.max(6, Math.min(ROWS - 10, Math.round((ROWS * 12) / 31)));
+  return {
+    x0,
+    y0,
+    x1: x0 + w - 1,
+    y1: y0 + h - 1,
+    doorX: x0 + 3,
+    doorY: y0,
+    porchY: y0 - 2,
+    linkY: y0 - 1,
+    fruitY: y0 + 5,
+    fruitStreet: y0 + 6,
+  };
+}
 
 const TILE = Object.freeze({
   FLOOR: 0,
@@ -23,6 +68,9 @@ const TILE = Object.freeze({
   SHUTTER: 6,
   PHASE: 7,
   RIFT: 8,
+  TAR: 9,
+  BOOST: 10,
+  VOLT: 11,
 });
 
 const UP = Object.freeze({ x: 0, y: -1 });
@@ -66,6 +114,11 @@ const FRUITS = Object.freeze([
 
 const SPEED_CAP = 1.58;
 const DOT = 10;
+// Lights per maze for each grid size: [level 1, later levels]. Random mazes are re-rolled
+// until they land within LIGHT_SLACK of this, so any two on the same grid and level take
+// about the same work to clear.
+const LIGHT_TARGETS = Object.freeze([[170, 175], [300, 343], [530, 560], [810, 830]]);
+const LIGHT_SLACK = 0.025;
 const POWER = 50;
 
 function hazardFlags(level, diffIndex) {
@@ -75,8 +128,12 @@ function hazardFlags(level, diffIndex) {
     ice: h >= 3,
     rift: h >= 3,
     crusher: h >= 4,
+    tar: h >= 4,
     phase: h >= 5,
+    boost: h >= 5,
     ghostRift: h >= 6,
+    volt: h >= 7,
+    prize: h >= 2,
   };
 }
 
@@ -87,10 +144,20 @@ function blurbFor(level, diffIndex) {
   if (now.shutter && !prev.shutter) return 'Shutters pulse shut — on you and on them. Wait, then slip through.';
   if (now.ice && !prev.ice) return 'Ice holds your line. Reverse if you must; turns wait until you leave it.';
   if (now.rift && !prev.rift) return 'Rifts fling you across the maze. The ghosts learn them a few levels on.';
+  if (now.crusher && !prev.crusher && now.tar && !prev.tar) return 'Crushers patrol a lane, and tar drags your line. Do not meet the block.';
   if (now.crusher && !prev.crusher) return 'Crushers patrol a lane. Take the dots, and do not meet the block.';
+  if (now.tar && !prev.tar) return 'Tar drags your line. The hunters do not slow down for it.';
+  if (now.phase && !prev.phase && now.boost && !prev.boost) return 'Phase bars blink, and boost pads kick you along your line.';
   if (now.phase && !prev.phase) return 'Phase bars blink. Cross while the gap is open.';
+  if (now.boost && !prev.boost) return 'Boost pads kick you forward. Line them up before you hit one.';
   if (now.ghostRift && !prev.ghostRift) return 'The ghosts have found the rifts.';
-  return 'Tempo and pressure ease up together. Heat climbs as the lights go out.';
+  if (now.volt && !prev.volt) return 'Volts flare on a timer. Cross while they are dim.';
+  return 'Tempo and pressure ease up together. Lights pay more as the levels climb.';
+}
+
+function lightValue(level) {
+  const steps = Math.min(12, Math.max(0, (level | 0) - 1));
+  return DOT + steps * 5;
 }
 
 function playerTargetSpeed(level, speedIndex) {
@@ -138,7 +205,7 @@ function ascii(g, dots, start) {
       const t = g[y][x];
       const d = dots ? dots[idx(x, y)] : 0;
       if (d === 2) { s += 'O'; continue; }
-      s += ' #.-hTISGA'[t] || '?';
+      s += ' #.-hTISGAtbv'[t] || '?';
     }
     s += '\n';
   }
@@ -150,7 +217,8 @@ function floodReach(base, sx, sy) {
   const q = [sx, sy];
   seen[idx(sx, sy)] = 1;
   const walk = (b) => b === TILE.FLOOR || b === TILE.TUNNEL || b === TILE.ICE
-    || b === TILE.SHUTTER || b === TILE.PHASE || b === TILE.RIFT;
+    || b === TILE.SHUTTER || b === TILE.PHASE || b === TILE.RIFT
+    || b === TILE.TAR || b === TILE.BOOST || b === TILE.VOLT;
   while (q.length) {
     const y = q.pop();
     const x = q.pop();
@@ -202,9 +270,12 @@ const SPECS = [
   },
 ];
 
-function buildMaze(spec) {
-  const g = Array.from({ length: ROWS }, () => Array(COLS).fill(TILE.WALL));
-  const shafts = spec.shafts.filter((x) => x >= 1 && x <= 12);
+function carveTemplate(spec, g, h) {
+  const shaftLimit = Math.max(12, h.x0 - 1);
+  const shafts = spec.shafts.filter((x) => x >= 1 && x <= shaftLimit);
+  const mirrorShafts = !spec.rightShafts;
+  const rightLo = spec.rightShafts ? h.x1 + 1 : 15;
+  const rightShafts = (spec.rightShafts || []).filter((x) => x >= rightLo && x <= COLS - 2);
   for (const y of spec.streets) {
     for (let x = 1; x <= COLS - 2; x++) g[y][x] = TILE.FLOOR;
   }
@@ -217,45 +288,69 @@ function buildMaze(spec) {
       if (omit.has(x + ':' + y0 + '-' + y1)) continue;
       for (let y = y0; y <= y1; y++) {
         g[y][x] = TILE.FLOOR;
-        g[y][COLS - 1 - x] = TILE.FLOOR;
+        if (mirrorShafts) g[y][COLS - 1 - x] = TILE.FLOOR;
+      }
+    }
+    if (!mirrorShafts) {
+      for (const x of rightShafts) {
+        if (omit.has(x + ':' + y0 + '-' + y1)) continue;
+        for (let y = y0; y <= y1; y++) g[y][x] = TILE.FLOOR;
       }
     }
   }
   const bridges = new Set(spec.bridges || []);
   for (const y of spec.streets) {
     if (!bridges.has(y)) {
-      g[y][13] = TILE.WALL;
-      g[y][14] = TILE.WALL;
+      g[y][h.doorX] = TILE.WALL;
+      g[y][h.doorX + 1] = TILE.WALL;
     }
   }
+  for (const [x, y, w, h] of spec.rooms || []) {
+    for (let yy = y; yy < y + h; yy++) {
+      for (let xx = x; xx < x + w; xx++) {
+        if (xx <= 0 || xx >= COLS - 1 || yy <= 0 || yy >= ROWS - 1) continue;
+        if (nearHouse(xx, yy)) continue;
+        g[yy][xx] = TILE.FLOOR;
+      }
+    }
+  }
+  const mirrorGaps = spec.mirror !== false;
   for (const [y, x0, x1] of spec.gaps || []) {
     for (let x = x0; x <= x1; x++) {
-      if (x <= 0 || x >= COLS - 1) continue;
+      if (x <= 0 || x >= COLS - 1 || y <= 0 || y >= ROWS - 1) continue;
+      if (nearHouse(x, y)) continue;
       g[y][x] = TILE.WALL;
+      if (!mirrorGaps) continue;
       const mx = COLS - 1 - x;
-      if (mx > 0 && mx < COLS - 1) g[y][mx] = TILE.WALL;
+      if (mx > 0 && mx < COLS - 1 && !nearHouse(mx, y)) g[y][mx] = TILE.WALL;
     }
   }
+}
+
+function buildMaze(spec) {
+  const h = houseGeom();
+  const g = Array.from({ length: ROWS }, (_, y) => Array.from({ length: COLS }, (_, x) => (
+    spec.open && spec.open[idx(x, y)] ? TILE.FLOOR : TILE.WALL)));
+  if (!spec.open) carveTemplate(spec, g, h);
 
   // Ghost house, centered. Door is the only way in, and only for ghosts.
-  for (let y = 12; y <= 16; y++) {
-    for (let x = 10; x <= 17; x++) g[y][x] = TILE.WALL;
+  // The porch and fruit niche are two cells wide — a doorway, not a second lane.
+  for (let y = h.y0; y <= h.y1; y++) {
+    for (let x = h.x0; x <= h.x1; x++) g[y][x] = TILE.WALL;
   }
-  for (let y = 13; y <= 15; y++) {
-    for (let x = 11; x <= 16; x++) g[y][x] = TILE.HOUSE;
+  for (let y = h.y0 + 1; y <= h.y1 - 1; y++) {
+    for (let x = h.x0 + 1; x <= h.x1 - 1; x++) g[y][x] = TILE.HOUSE;
   }
-  g[12][13] = TILE.DOOR;
-  g[12][14] = TILE.DOOR;
-  // Porch directly above the door, tied into the street on row 10 / 11.
-  g[10][13] = TILE.FLOOR;
-  g[10][14] = TILE.FLOOR;
-  g[11][13] = TILE.FLOOR;
-  g[11][14] = TILE.FLOOR;
-  // Niche under the house for the fruit, tied into the street below.
-  g[17][13] = TILE.FLOOR;
-  g[17][14] = TILE.FLOOR;
-  g[18][13] = TILE.FLOOR;
-  g[18][14] = TILE.FLOOR;
+  g[h.doorY][h.doorX] = TILE.DOOR;
+  g[h.doorY][h.doorX + 1] = TILE.DOOR;
+  g[h.porchY][h.doorX] = TILE.FLOOR;
+  g[h.porchY][h.doorX + 1] = TILE.FLOOR;
+  g[h.linkY][h.doorX] = TILE.FLOOR;
+  g[h.linkY][h.doorX + 1] = TILE.FLOOR;
+  g[h.fruitY][h.doorX] = TILE.FLOOR;
+  g[h.fruitY][h.doorX + 1] = TILE.FLOOR;
+  g[h.fruitStreet][h.doorX] = TILE.FLOOR;
+  g[h.fruitStreet][h.doorX + 1] = TILE.FLOOR;
 
   const ty = spec.tunnel;
   g[ty][0] = TILE.TUNNEL;
@@ -264,8 +359,13 @@ function buildMaze(spec) {
   if (g[ty][COLS - 2] === TILE.WALL) g[ty][COLS - 2] = TILE.FLOOR;
 
   let start = null;
-  for (const y of [24, 29, 21, 18, 7]) {
-    for (const x of [12, 15, 8, 19, 5, 22]) {
+  const startYs = [sy(24), sy(29), sy(21), sy(18), sy(7)];
+  for (const y of spec.streets) if (!startYs.includes(y)) startYs.push(y);
+  const startXs = [sx(12), sx(15), sx(8), sx(19), sx(5), sx(22)];
+  for (const y of startYs) {
+    if (!g[y]) continue;
+    for (const x of startXs) {
+      if (x <= 0 || x >= COLS - 1) continue;
       if (g[y][x] === TILE.FLOOR && !nearHouse(x, y)) { start = { x, y }; break; }
     }
     if (start) break;
@@ -280,17 +380,19 @@ function buildMaze(spec) {
     }
   }
   const powers = [];
-  for (const [x, y] of [[1, spec.streets[0]], [COLS - 2, spec.streets[0]], [1, 29], [COLS - 2, 29], [1, 4], [COLS - 2, 4]]) {
+  const bottom = ROWS - 2;
+  for (const [x, y] of [[1, spec.streets[0]], [COLS - 2, spec.streets[0]], [1, bottom], [COLS - 2, bottom], [1, sy(4)], [COLS - 2, sy(4)]]) {
     if (powers.length >= 4) break;
     if (g[y] && g[y][x] === TILE.FLOOR) powers.push({ x, y });
   }
   if (powers.length < 4) fail(spec, g, dots, 'need 4 energizers, have ' + powers.length);
   for (const p of powers) dots[idx(p.x, p.y)] = 2;
   dots[idx(start.x, start.y)] = 0;
-  dots[idx(13, 17)] = 0;
-  dots[idx(14, 17)] = 0;
+  dots[idx(h.doorX, h.fruitY)] = 0;
+  dots[idx(h.doorX + 1, h.fruitY)] = 0;
 
   placeHazards(g, dots, spec, start, ty);
+  placePrizes(dots, spec, start);
 
   const base = new Uint8Array(COLS * ROWS);
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) base[idx(x, y)] = g[y][x];
@@ -304,9 +406,10 @@ function buildMaze(spec) {
     if (!seen[i]) unreachable++;
   }
   if (unreachable) fail(spec, g, dots, unreachable + ' unreachable dots');
+  if (!thawTraps(base, dots, start)) fail(spec, g, dots, 'lights cut off by hazards');
   if (!seen[idx(0, ty)] || !seen[idx(COLS - 1, ty)]) fail(spec, g, dots, 'tunnel mouth unreachable');
-  if (!seen[idx(13, 17)] || !seen[idx(14, 17)]) fail(spec, g, dots, 'fruit niche unreachable');
-  if (!seen[idx(13, 11)] || !seen[idx(14, 11)]) fail(spec, g, dots, 'porch unreachable');
+  if (!seen[idx(h.doorX, h.fruitY)] || !seen[idx(h.doorX + 1, h.fruitY)]) fail(spec, g, dots, 'fruit niche unreachable');
+  if (!seen[idx(h.doorX, h.linkY)] || !seen[idx(h.doorX + 1, h.linkY)]) fail(spec, g, dots, 'porch unreachable');
 
   const shutters = [];
   const phases = [];
@@ -327,14 +430,16 @@ function buildMaze(spec) {
   if (crushers.length < 1) fail(spec, g, dots, 'no crusher lane');
 
   // House must be sealed except for the door.
-  for (let y = 13; y <= 15; y++) {
-    for (let x = 11; x <= 16; x++) {
+  for (let y = h.y0 + 1; y <= h.y1 - 1; y++) {
+    for (let x = h.x0 + 1; x <= h.x1 - 1; x++) {
       if (base[idx(x, y)] !== TILE.HOUSE) fail(spec, g, dots, 'house punctured');
     }
   }
 
   return {
     name: spec.name,
+    cols: COLS,
+    rows: ROWS,
     base,
     dots,
     start,
@@ -344,19 +449,81 @@ function buildMaze(spec) {
     rifts,
     crushers,
     pelletTotal: total,
-    fruit: { x: 14, y: 17.5 },
-    porch: { x: 13, y: 11 },
-    doorY: 12,
+    fruit: { x: h.doorX + 1, y: h.fruitY + 0.5 },
+    porch: { x: h.doorX, y: h.linkY },
+    doorY: h.doorY,
     tunnel: ty,
+    ghostSlots: [
+      { x: h.doorX, y: h.linkY, ai: 'active' },
+      { x: h.x0 + 2, y: h.y0 + 2, ai: 'penned' },
+      { x: h.x0 + 4, y: h.y0 + 2, ai: 'penned' },
+      { x: h.x0 + 6, y: h.y0 + 2, ai: 'penned' },
+    ],
   };
 }
 
 function nearHouse(x, y) {
-  return x >= 10 && x <= 17 && y >= 10 && y <= 18;
+  const h = houseGeom();
+  return x >= h.x0 && x <= h.x1 && y >= h.porchY && y <= h.fruitStreet;
 }
 
 function fail(spec, g, dots, msg) {
   throw new Error(spec.name + ': ' + msg + '\n' + ascii(g, dots, null));
+}
+
+const walkBase = (b) => b !== TILE.WALL && b !== TILE.HOUSE && b !== TILE.DOOR;
+
+// Tiles a player can really get to once ice blocks turns and rifts always fire.
+function reachTiles(base, start) {
+  const seen = new Uint8Array(COLS * ROWS * 4);
+  const got = new Uint8Array(COLS * ROWS);
+  const rifts = [];
+  for (let i = 0; i < base.length; i++) if (base[i] === TILE.RIFT) rifts.push(i);
+  const open = (x, y) => y >= 0 && y < ROWS && walkBase(base[idx(x, y)]);
+  const wrap = (x) => (x + COLS) % COLS;
+  const queue = [];
+  const visit = (x, y, d) => {
+    const k = idx(x, y);
+    got[k] = 1;
+    if (seen[k * 4 + d]) return;
+    seen[k * 4 + d] = 1;
+    queue.push([x, y, d]);
+  };
+  for (let d = 0; d < 4; d++) visit(start.x, start.y, d);
+  for (let i = 0; i < queue.length; i++) {
+    const [x, y, d] = queue[i];
+    const ahead = DIRS[d];
+    if (base[idx(x, y)] === TILE.RIFT && rifts.length === 2) {
+      const to = rifts[idx(x, y) === rifts[0] ? 1 : 0];
+      const tx = to % COLS;
+      const ty = (to / COLS) | 0;
+      got[to] = 1;
+      if (open(wrap(tx + ahead.x), ty + ahead.y)) visit(wrap(tx + ahead.x), ty + ahead.y, d);
+      else DIRS.forEach((m, n) => { if (open(wrap(tx + m.x), ty + m.y)) visit(wrap(tx + m.x), ty + m.y, n); });
+      continue;
+    }
+    const slide = base[idx(x, y)] === TILE.ICE && open(wrap(x + ahead.x), y + ahead.y);
+    DIRS.forEach((m, n) => {
+      if (slide && m.x !== ahead.x && m.x !== -ahead.x) return;
+      if (open(wrap(x + m.x), y + m.y)) visit(wrap(x + m.x), y + m.y, n);
+    });
+  }
+  return got;
+}
+
+// Melts ice junctions that would leave lights with no way in.
+function thawTraps(base, dots, start) {
+  for (;;) {
+    const got = reachTiles(base, start);
+    if (!dots.some((d, i) => d && !got[i])) return true;
+    const melt = [];
+    for (let i = 0; i < base.length; i++) {
+      if (base[i] !== TILE.ICE || !got[i]) continue;
+      if (DIRS.some((m) => m.y && walkBase(base[i + m.y * COLS]) && !got[i + m.y * COLS])) melt.push(i);
+    }
+    if (!melt.length) return false;
+    for (const i of melt) base[i] = TILE.FLOOR;
+  }
 }
 
 function placeHazards(g, dots, spec, start, tunnelY) {
@@ -375,7 +542,7 @@ function placeHazards(g, dots, spec, start, tunnelY) {
   };
   const cells = [];
   for (let y = 1; y < ROWS - 1; y++) {
-    for (let x = 1; x <= 12; x++) {
+    for (let x = 1; x <= sx(12); x++) {
       if (g[y][x] !== TILE.FLOOR) continue;
       const wallL = g[y][x - 1] === TILE.WALL;
       const wallR = g[y][x + 1] === TILE.WALL;
@@ -405,7 +572,8 @@ function placeHazards(g, dots, spec, start, tunnelY) {
     return out;
   };
 
-  for (const c of pick(3, (c) => c.vertical)) {
+  const extra = Math.max(0, Math.floor(((spec.heat || 1) - 2) / 4));
+  for (const c of pick(3 + extra, (c) => c.vertical)) {
     g[c.y][c.x] = TILE.SHUTTER;
   }
   for (const c of pick(2, (c) => c.vertical && g[c.y][c.x] === TILE.FLOOR)) {
@@ -430,22 +598,78 @@ function placeHazards(g, dots, spec, start, tunnelY) {
     iced++;
   }
   // One rift pair, far apart, left and right.
-  const riftA = cells.find((c) => c.y >= 24 && c.x <= 6 && take(c.x, c.y));
-  const riftB = cells.find((c) => c.y <= 8 && c.x >= 4 && c.x <= 12 && take(COLS - 1 - c.x, c.y) && g[c.y][COLS - 1 - c.x] === TILE.FLOOR);
+  const riftA = cells.find((c) => c.y >= sy(24) && c.x <= sx(6) && take(c.x, c.y));
+  const riftB = cells.find((c) => c.y <= sy(8) && c.x >= sx(4) && c.x <= sx(12) && take(COLS - 1 - c.x, c.y) && g[c.y][COLS - 1 - c.x] === TILE.FLOOR);
   if (riftA) g[riftA.y][riftA.x] = TILE.RIFT;
   if (riftB) g[riftB.y][COLS - 1 - riftB.x] = TILE.RIFT;
+
+  const heat = spec.heat || 1;
+  const mirror = spec.mirror !== false;
+  const paintPair = (x, y, tile) => {
+    g[y][x] = tile;
+    used.add(idx(x, y));
+    if (!mirror) return;
+    const mx = COLS - 1 - x;
+    if (mx !== x && g[y][mx] === TILE.FLOOR && dots[idx(mx, y)] === 1 && !used.has(idx(mx, y))) {
+      g[y][mx] = tile;
+      used.add(idx(mx, y));
+    }
+  };
+  const tarWant = 1 + Math.min(2, Math.floor(heat / 4));
+  let tarred = 0;
+  for (let i = (spec.salt * 3) % 5; i < cells.length && tarred < tarWant; i += 3) {
+    const c = cells[i];
+    if (!c || c.vertical || c.y === tunnelY || nearHouse(c.x, c.y)) continue;
+    const run = [0, 1, 2].map((d) => c.x - d);
+    if (!run.every((x) => x > 0 && x < sx(13) && g[c.y][x] === TILE.FLOOR && dots[idx(x, c.y)] === 1 && !used.has(idx(x, c.y)))) continue;
+    for (const x of run) paintPair(x, c.y, TILE.TAR);
+    tarred++;
+  }
+  const boostWant = 1 + Math.min(2, Math.floor(Math.max(0, heat - 1) / 4));
+  let boosted = 0;
+  for (let i = spec.salt % 4; i < cells.length && boosted < boostWant; i += 5) {
+    const c = cells[i];
+    if (!c || c.vertical || c.y < 2 || c.y > sy(27) || !take(c.x, c.y)) continue;
+    paintPair(c.x, c.y, TILE.BOOST);
+    boosted++;
+  }
+  const voltWant = 1 + Math.min(3, Math.floor(Math.max(0, heat - 2) / 3));
+  let volts = 0;
+  for (let i = (spec.salt * 2) % 6; i < cells.length && volts < voltWant; i += 4) {
+    const c = cells[i];
+    if (!c || !c.vertical || !take(c.x, c.y)) continue;
+    paintPair(c.x, c.y, TILE.VOLT);
+    volts++;
+  }
+}
+
+function placePrizes(dots, spec, start) {
+  const heat = spec.heat || 1;
+  if (heat < 2) return;
+  const want = Math.min(16, 3 + heat * 2);
+  const stride = 17 + (spec.salt % 5);
+  let placed = 0;
+  for (let i = spec.salt % stride; i < dots.length && placed < want; i += stride) {
+    if (dots[i] !== 1) continue;
+    const x = i % COLS;
+    const y = (i / COLS) | 0;
+    if (start && start.x === x && start.y === y) continue;
+    if (nearHouse(x, y)) continue;
+    dots[i] = 3;
+    placed++;
+  }
 }
 
 function findCrushers(base, dots, spec) {
   const lanes = [];
-  const y = spec.streets[spec.streets.length - 3] || 24;
+  const y = spec.streets[spec.streets.length - 3] || sy(24);
   // Left lane and mirrored right lane, skipping the center spine.
-  for (const x0 of [2, 21]) {
+  for (const x0 of [2, COLS - 7]) {
     const x1 = x0 + 4;
     let ok = true;
     for (let x = x0; x <= x1; x++) {
       const b = base[idx(x, y)];
-      if (b !== TILE.FLOOR && b !== TILE.ICE) ok = false;
+      if (b !== TILE.FLOOR && b !== TILE.ICE && b !== TILE.TAR && b !== TILE.BOOST && b !== TILE.VOLT) ok = false;
     }
     if (!ok) continue;
     lanes.push({
@@ -462,20 +686,20 @@ function findCrushers(base, dots, spec) {
     // Search any horizontal run of 5 ordinary floors.
     for (let yy = 1; yy < ROWS - 1 && lanes.length < 2; yy++) {
       if (nearHouse(4, yy)) continue;
-      for (let x0 = 1; x0 <= 8 && lanes.length < 2; x0++) {
+      for (let x0 = 1; x0 <= sx(8) && lanes.length < 2; x0++) {
         let ok = true;
         for (let x = x0; x < x0 + 5; x++) {
           const b = base[idx(x, yy)];
-          if (b !== TILE.FLOOR && b !== TILE.ICE) ok = false;
+          if (b !== TILE.FLOOR && b !== TILE.ICE && b !== TILE.TAR && b !== TILE.BOOST && b !== TILE.VOLT) ok = false;
         }
         if (!ok) continue;
         lanes.push({ x0: x0 + 0.5, x1: x0 + 4.5, y0: yy + 0.5, y1: yy + 0.5, x: x0 + 0.5, y: yy + 0.5, amount: 0 });
         const mx = COLS - 1 - (x0 + 4);
-        if (mx > 14) {
+        if (mx > sx(14)) {
           let ok2 = true;
           for (let x = mx; x < mx + 5; x++) {
             const b = base[idx(x, yy)];
-            if (b !== TILE.FLOOR && b !== TILE.ICE) ok2 = false;
+            if (b !== TILE.FLOOR && b !== TILE.ICE && b !== TILE.TAR && b !== TILE.BOOST && b !== TILE.VOLT) ok2 = false;
           }
           if (ok2) lanes.push({ x0: mx + 0.5, x1: mx + 4.5, y0: yy + 0.5, y1: yy + 0.5, x: mx + 0.5, y: yy + 0.5, amount: 0 });
         }
@@ -511,72 +735,193 @@ function mix32(n) {
   return x >>> 0;
 }
 
-function randomSpec(seed) {
+// Each pattern shapes a maze differently: how often a shaft carries on through the next
+// band, how far apart streets and shafts sit, and whether the two halves match.
+const PATTERNS = Object.freeze({
+  bands: { align: 0.8, mirror: true, row: [3, 2], col: [4, 3] },
+  stagger: { align: 0, mirror: true, row: [3, 2], col: [3, 3] },
+  courts: { align: 0.2, mirror: true, row: [4, 3], col: [4, 3] },
+  ladder: { align: 0.5, mirror: true, row: [2, 2], col: [5, 4] },
+  pockets: { align: 0.1, mirror: false, row: [3, 3], col: [3, 4] },
+  split: { align: 0.4, mirror: false, row: [3, 3], col: [4, 3] },
+  alleys: { align: 0.6, mirror: true, row: [4, 4], col: [2, 3] },
+  ring: { align: 0, mirror: false, row: [4, 2], col: [3, 3] },
+});
+
+// Lays out streets and shafts band by band, then closes random stretches until the
+// maze holds `target` lights. Every lane is one tile wide and nothing dead-ends.
+function randomSpec(seed, heat, target) {
   let s = seed >>> 0 || 1;
   const rnd = () => {
     s = mix32(s + 0x6d2b79f5);
     return (s & 0xffffff) / 0x1000000;
   };
   const ri = (n) => Math.floor(rnd() * n);
-  const upper = [4, 5, 7][ri(3)];
-  const porch = rnd() < 0.55 ? 10 : 11;
-  const fruit = rnd() < 0.55 ? 18 : 19;
-  const tunnel = [21, 22][ri(2)];
-  const low = tunnel + 3 + ri(2);
-  const streets = [...new Set([1, upper, porch, fruit, tunnel, low, 29])].sort((a, b) => a - b);
-  const shaftSets = [
-    [1, 4, 8, 12],
-    [1, 5, 9, 12],
-    [1, 4, 7, 11],
-    [1, 6, 9, 12],
-    [1, 5, 8, 12],
-    [1, 3, 7, 11],
-  ];
-  const shafts = shaftSets[ri(shaftSets.length)];
-  const omit = [];
-  const omitX = shafts[1 + ri(shafts.length - 1)];
-  for (let i = 0; i < streets.length - 1 && omit.length < 2; i++) {
-    const y0 = streets[i];
-    const y1 = streets[i + 1];
-    if (y1 <= 11 || y0 >= 18) {
-      if (rnd() < 0.45) omit.push(omitX + ':' + y0 + '-' + y1);
+  const names = Object.keys(PATTERNS);
+  const family = names[ri(names.length)];
+  const style = PATTERNS[family];
+  const h = houseGeom();
+  const bottom = ROWS - 2;
+  const open = new Uint8Array(COLS * ROWS);
+  const flip = (x) => COLS - 1 - x;
+
+  const rowsBetween = (from, to) => {
+    const out = [];
+    for (let y = from + style.row[0] + ri(style.row[1]); y <= to - 2; y += style.row[0] + ri(style.row[1])) out.push(y);
+    return out;
+  };
+  const above = [1, ...rowsBetween(1, h.porchY), h.porchY];
+  const below = [h.fruitStreet, ...rowsBetween(h.fruitStreet, bottom), bottom];
+  const streets = [...above, ...below];
+  for (const y of streets) for (let x = 1; x <= COLS - 2; x++) open[idx(x, y)] = 1;
+
+  const side = (put) => {
+    let last = [];
+    const band = (y0, y1, limit, wall) => {
+      const cols = [1];
+      if (last.length && rnd() < style.align) {
+        for (const x of last) if (x > cols[cols.length - 1] + 1 && x <= limit) cols.push(x);
+      } else {
+        for (let x = 1 + style.col[0] + ri(style.col[1]); x <= limit; x += style.col[0] + ri(style.col[1])) cols.push(x);
+      }
+      if (wall && cols[cols.length - 1] !== limit) {
+        while (cols.length > 1 && cols[cols.length - 1] > limit - 2) cols.pop();
+        cols.push(limit);
+      }
+      for (const x of cols) for (let y = y0; y <= y1; y++) put(x, y);
+      last = cols;
+    };
+    // The two middle shafts must keep walls between them.
+    const middle = COLS / 2 - 2;
+    for (let i = 1; i < above.length; i++) band(above[i - 1], above[i], middle, false);
+    const beside = [h.porchY, ...rowsBetween(h.porchY, h.fruitStreet), h.fruitStreet];
+    for (let i = 1; i < beside.length; i++) {
+      band(beside[i - 1], beside[i], h.x0 - 1, true);
+      for (let x = 1; x < h.x0; x++) put(x, beside[i]);
+    }
+    for (let i = 1; i < below.length; i++) band(below[i - 1], below[i], middle, false);
+    return beside;
+  };
+  const beside = side((x, y) => {
+    open[idx(x, y)] = 1;
+    if (style.mirror) open[idx(flip(x), y)] = 1;
+  });
+  if (!style.mirror) side((x, y) => { open[idx(flip(x), y)] = 1; });
+
+  const mouths = [...above.slice(1, -1), ...beside.slice(1, -1), ...below.slice(1, -1)].filter((y) => y > 2 && y < bottom - 1);
+  const tunnel = mouths.length ? mouths[ri(mouths.length)] : h.fruitStreet;
+  open[idx(0, tunnel)] = 1;
+  open[idx(COLS - 1, tunnel)] = 1;
+
+  const keep = new Set([idx(1, 1), idx(COLS - 2, 1), idx(1, bottom), idx(COLS - 2, bottom), idx(0, tunnel), idx(COLS - 1, tunnel)]);
+  for (const y of [h.porchY, h.linkY, h.fruitY, h.fruitStreet]) {
+    for (const x of [h.doorX, h.doorX + 1]) {
+      open[idx(x, y)] = 1;
+      keep.add(idx(x, y));
     }
   }
-  const bridges = [1, porch, fruit];
-  if (rnd() < 0.65) bridges.push(29);
-  if (rnd() < 0.4) bridges.push(tunnel);
-  const gaps = [];
-  const gapY = [upper, low].find((y) => y !== tunnel);
-  if (gapY) {
-    const x0 = [3, 6, 8][ri(3)];
-    const covered = [x0, x0 + 1].some((x) => shafts.includes(x));
-    if (!covered) gaps.push([gapY, x0, x0 + 1]);
+
+  const near = (i) => {
+    const x = i % COLS;
+    const y = (i / COLS) | 0;
+    const out = [];
+    for (const d of DIRS) {
+      const ny = y + d.y;
+      if (ny < 0 || ny >= ROWS) continue;
+      const k = idx(normX(x + d.x), ny);
+      if (open[k]) out.push(k);
+    }
+    return out;
+  };
+  const sound = () => {
+    let first = -1;
+    let count = 0;
+    for (let i = 0; i < open.length; i++) {
+      if (!open[i]) continue;
+      if (first < 0) first = i;
+      count++;
+    }
+    const seen = new Uint8Array(open.length);
+    const queue = [first];
+    seen[first] = 1;
+    for (let q = 0; q < queue.length; q++) {
+      const next = near(queue[q]);
+      if (next.length < 2) return false;
+      for (const k of next) if (!seen[k]) { seen[k] = 1; queue.push(k); }
+    }
+    return queue.length === count;
+  };
+  // The start tile and the fruit niche hold no light.
+  let lights = open.reduce((n, v) => n + v, 0) - 3;
+  const low = Math.ceil(target * (1 - LIGHT_SLACK));
+  const high = Math.floor(target * (1 + LIGHT_SLACK));
+  const goal = low + ri(high - low + 1);
+  for (let tries = 0; tries < 400 && lights > goal; tries++) {
+    const at = ri(open.length);
+    if (!open[at] || near(at).length !== 2) continue;
+    const cut = new Set([at]);
+    const walk = [at];
+    while (walk.length) {
+      for (const k of near(walk.pop())) {
+        if (cut.has(k) || near(k).length !== 2) continue;
+        cut.add(k);
+        walk.push(k);
+      }
+    }
+    if (style.mirror) for (const k of [...cut]) cut.add(idx(flip(k % COLS), (k / COLS) | 0));
+    if (lights - cut.size < low || [...cut].some((k) => keep.has(k) || !open[k])) continue;
+    for (const k of cut) open[k] = 0;
+    if (sound()) lights -= cut.size;
+    else for (const k of cut) open[k] = 1;
   }
+
   return {
     name: MAZE_NAMES[(seed >>> 0) % MAZE_NAMES.length],
+    open,
     streets,
-    shafts,
-    bridges,
     tunnel,
-    omit,
-    gaps,
+    heat,
+    mirror: style.mirror,
     salt: (seed % 97) + 1,
+    family,
   };
 }
 
-function mazeFromSeed(seed) {
+function mazeFromSeed(seed, density = 1, heat = 1) {
+  const dense = density < 0 ? 0 : density > 3 ? 3 : density | 0;
+  const warmth = Math.max(0, heat | 0);
+  const prevC = COLS;
+  const prevR = ROWS;
+  applyGrid(dense);
   let s = seed >>> 0 || 1;
-  for (let i = 0; i < 24; i++) {
-    try {
-      const maze = buildMaze(randomSpec(s));
-      maze.id = s || 1;
-      return maze;
-    } catch (err) {
-      s = mix32(s + 0x9e3779b9 + i);
+  const target = LIGHT_TARGETS[dense][warmth <= 1 ? 0 : 1];
+  let nearest = null;
+  let nearestOff = Infinity;
+  try {
+    for (let i = 0; i < 200; i++) {
+      try {
+        const spec = randomSpec(s, warmth, target);
+        const maze = buildMaze(spec);
+        maze.id = (Math.imul(s || 1, 747796405) ^ Math.imul(dense + 1, 0x9e3779b1) ^ Math.imul(warmth + 3, 0x85ebca6b)) >>> 0 || 1;
+        maze.family = spec.family;
+        const off = Math.abs(maze.pelletTotal - target);
+        if (off < nearestOff) { nearest = maze; nearestOff = off; }
+        if (off <= target * LIGHT_SLACK) return maze;
+        throw new Error('light count');
+      } catch (err) {
+        s = mix32(s + 0x9e3779b9 + i);
+      }
     }
+    if (nearest) return nearest;
+    if (COLS === 28 && ROWS === 31) {
+      const maze = MAZES[(s + dense) % MAZES.length];
+      return Object.assign({}, maze, { id: ((s ^ (dense + 1) * 97) >>> 0) || 1, cols: COLS, rows: ROWS });
+    }
+    throw new Error('no maze for ' + COLS + 'x' + ROWS);
+  } finally {
+    COLS = prevC;
+    ROWS = prevR;
   }
-  const maze = MAZES[s % MAZES.length];
-  return Object.assign({}, maze, { id: s || 1 });
 }
 
 function rollSeed() {
@@ -646,13 +991,10 @@ function makeActors(state, maze) {
     mercy: 0,
     chomp: 0,
     riftCd: 0,
+    boost: 0,
+    boostCd: 0,
   };
-  const slots = [
-    { x: 13, y: 11, ai: 'active' },
-    { x: 12, y: 14, ai: 'penned' },
-    { x: 14, y: 14, ai: 'penned' },
-    { x: 16, y: 14, ai: 'penned' },
-  ];
+  const slots = maze.ghostSlots;
   const rel = releaseAt(state.level, state.diffIndex);
   state.ghosts = GHOST_DEFS.map((def, i) => {
     const slot = slots[i];
@@ -670,8 +1012,8 @@ function makeActors(state, maze) {
       ai: slot.ai,
       frightened: false,
       penDir: i % 2 === 0 ? 1 : -1,
-      slotX: [13, 12, 14, 16][i],
-      slotY: i === 0 ? 11 : 14,
+      slotX: slot.x,
+      slotY: slot.y,
       release: rel[i],
       stuck: 0,
       riftCd: 0,
@@ -694,7 +1036,16 @@ function resetPhases(state) {
 
 function loadLevel(state, level, ready) {
   if (!state.runSeed) state.runSeed = rollSeed();
-  const maze = mazeFromSeed(mazeSeed(state.runSeed, level));
+  const heat = Math.max(0, level + DIFF_PRESETS[state.diffIndex].shift);
+  const maze = mazeFromSeed(mazeSeed(state.runSeed, level), state.gridIndex ?? 1, level <= 1 ? 1 : heat);
+  state.cols = maze.cols;
+  state.rows = maze.rows;
+  COLS = maze.cols;
+  ROWS = maze.rows;
+  if (!state.closed || state.closed.length !== COLS * ROWS) {
+    state.closed = new Uint8Array(COLS * ROWS);
+    state.crushBlock = new Uint8Array(COLS * ROWS);
+  }
   state.level = level;
   state.maze = maze;
   let name = maze.name;
@@ -740,10 +1091,28 @@ function loadLevel(state, level, ready) {
   }
 }
 
+function setGrid(state, gridIndex) {
+  const next = clampIndex(gridIndex, 3, state.gridIndex ?? 1);
+  state.gridIndex = next;
+  if (!state.base || state.mode === 'over' || state.mode === 'dying') return;
+  const mode = state.mode;
+  const score = state.score;
+  const lives = state.lives;
+  const deaths = state.deaths;
+  const extra = state.extra;
+  loadLevel(state, state.level || 1, mode === 'ready' || mode === 'playing' || mode === 'clearing');
+  state.score = score;
+  state.lives = lives;
+  state.deaths = deaths;
+  state.extra = extra;
+  if (mode === 'menu' || mode === 'clearing') state.mode = mode;
+}
+
 function createMatch(opts = {}) {
   const state = {
     speedIndex: clampIndex(opts.speedIndex ?? 1, 3, 1),
     diffIndex: clampIndex(opts.diffIndex ?? 1, 3, 1),
+    gridIndex: clampIndex(opts.gridIndex ?? 1, 3, 1),
     level: 1,
     score: 0,
     lives: 3,
@@ -805,8 +1174,28 @@ function begin(state) {
   state.deaths = 0;
   state.cause = '';
   state.shownSpeed = 0;
-  state.runSeed = rollSeed();
+  // A new game opens on a maze that looks unlike the last few.
+  const recent = state.recent || (state.recent = []);
+  if (state.base) recent.push(state.base);
+  while (recent.length > 4) recent.shift();
+  let bestSeed = 0;
+  let bestChange = -1;
+  for (let i = 0; i < 12; i++) {
+    const seed = rollSeed();
+    const { base } = mazeFromSeed(mazeSeed(seed, 1), state.gridIndex ?? 1, 1);
+    const change = Math.min(1, ...recent.map((old) => mazeChange(old, base)));
+    if (change > bestChange) { bestSeed = seed; bestChange = change; }
+  }
+  state.runSeed = bestSeed;
   loadLevel(state, 1, true);
+}
+
+// Share of tiles that switch between wall and path from one maze to another.
+function mazeChange(a, b) {
+  if (a.length !== b.length) return 1;
+  let n = 0;
+  for (let i = 0; i < a.length; i++) if ((a[i] === TILE.WALL) !== (b[i] === TILE.WALL)) n++;
+  return n / a.length;
 }
 
 function applySettings(state, speedIndex, diffIndex) {
@@ -825,6 +1214,7 @@ function applySettings(state, speedIndex, diffIndex) {
 }
 
 function canWalk(state, x, y, ent) {
+  bindBoard(state);
   if (y < 0 || y >= ROWS) return false;
   if (x < 0) x = COLS - 1;
   else if (x >= COLS) x = 0;
@@ -849,6 +1239,7 @@ function tileBaseAt(state, x, y) {
 }
 
 function step(state, dt, wish) {
+  bindBoard(state);
   state.events.length = 0;
   if (!(dt > 0)) return;
   dt = Math.min(dt, 0.05);
@@ -904,6 +1295,7 @@ function step(state, dt, wish) {
   if (p.mercy > 0) p.mercy -= dt;
   if (p.riftCd > 0) p.riftCd -= dt;
   movePlayer(state, p, dt, wish);
+  kickBoost(state, p);
   tryRift(state, p);
 
   for (const g of state.ghosts) {
@@ -923,6 +1315,7 @@ function step(state, dt, wish) {
   eatFruit(state, p);
   if (p.mercy <= 0) {
     if (hitCrushers(state, p)) return;
+    if (hitVolt(state, p)) return;
     if (hitGhosts(state, p)) return;
   }
   maybeSpawnFruit(state);
@@ -1037,6 +1430,8 @@ function reverse(state, ent) {
 }
 
 function movePlayer(state, p, dt, wish) {
+  if (p.boostCd > 0) p.boostCd -= dt;
+  if (p.boost > 0) p.boost -= dt;
   const onIce = state.hazards.ice && tileBaseAt(state, p.x, p.y) === TILE.ICE;
   if (wish && p.dir && wish.x === -p.dir.x && wish.y === -p.dir.y) {
     const tx = Math.floor(normX(p.x));
@@ -1046,7 +1441,8 @@ function movePlayer(state, p, dt, wish) {
       p.facing = wish;
     }
   }
-  const speed = speedOf(state, p);
+  let speed = speedOf(state, p);
+  if (p.boost > 0) speed *= 2.4;
   if (!p.dir || (p.dir.x === 0 && p.dir.y === 0)) {
     if (wish && canStart(state, p, wish)) {
       p.dir = wish;
@@ -1134,7 +1530,7 @@ function beginLeave(g) {
   g.ai = 'leaving';
   g.frightened = false;
   g.x = g.slotX + 0.5;
-  g.y = Math.max(13.5, Math.min(15.5, g.y));
+  g.y = Math.max(g.slotY - 0.5, Math.min(g.slotY + 1.5, g.y));
   g.px = g.x;
   g.py = g.y;
   g.dir = UP;
@@ -1257,8 +1653,9 @@ function wrapX(ent) {
 function speedOf(state, ent) {
   const base = state.shownSpeed;
   if (ent.kind === 'player') {
-    const tunnel = tileBaseAt(state, ent.x, ent.y) === TILE.TUNNEL;
-    return base * (tunnel ? 0.86 : 1);
+    const tile = tileBaseAt(state, ent.x, ent.y);
+    if (state.hazards.tar && tile === TILE.TAR) return base * 0.46;
+    return base * (tile === TILE.TUNNEL ? 0.86 : 1);
   }
   if (ent.ai === 'eyes') return base * 1.55;
   let r = ghostRatio(state.level, state.diffIndex, ent.name === 'Flare' ? state.elroy : 0);
@@ -1284,8 +1681,9 @@ function eatTile(state, p) {
     scare(state);
     state.events.push({ type: 'power', x: tx + 0.5, y: ty + 0.5, points: POWER });
   } else {
-    addScore(state, DOT);
-    state.events.push({ type: 'dot', x: tx + 0.5, y: ty + 0.5, points: DOT });
+    const pts = lightValue(state.level) * (dot === 3 ? 5 : 1);
+    addScore(state, pts);
+    state.events.push({ type: 'dot', x: tx + 0.5, y: ty + 0.5, points: pts, prize: dot === 3 });
   }
 }
 
@@ -1396,6 +1794,33 @@ function hitGhosts(state, p) {
   return false;
 }
 
+function voltLive(state, x, y) {
+  const w = Math.sin(state.time * (3.1 + state.diffIndex * 0.28) + x * 1.3 + y * 0.7);
+  return w > 0.2;
+}
+
+function kickBoost(state, p) {
+  if (!state.hazards.boost || p.boostCd > 0) return;
+  if (tileBaseAt(state, p.x, p.y) !== TILE.BOOST) return;
+  const tx = Math.floor(normX(p.x));
+  const ty = Math.floor(p.y);
+  if (Math.abs(normX(p.x) - (tx + 0.5)) > 0.34 || Math.abs(p.y - (ty + 0.5)) > 0.34) return;
+  p.boost = 0.26;
+  p.boostCd = 0.7;
+  state.events.push({ type: 'boost', x: tx + 0.5, y: ty + 0.5 });
+}
+
+function hitVolt(state, p) {
+  if (!state.hazards.volt) return false;
+  const tx = Math.floor(normX(p.x));
+  const ty = Math.floor(p.y);
+  if (tileBaseAt(state, p.x, p.y) !== TILE.VOLT) return false;
+  if (Math.abs(normX(p.x) - (tx + 0.5)) > 0.38 || Math.abs(p.y - (ty + 0.5)) > 0.38) return false;
+  if (!voltLive(state, tx, ty)) return false;
+  kill(state, null, 'A volt lit under you');
+  return true;
+}
+
 function hitCrushers(state, p) {
   if (!state.hazards.crusher) return false;
   for (const c of state.crushers) {
@@ -1422,7 +1847,8 @@ function kill(state, ghostName, cause) {
 }
 
 function respawn(state) {
-  const maze = state.maze || mazeFromSeed(mazeSeed(state.runSeed, state.level));
+  const heat = Math.max(0, state.level + DIFF_PRESETS[state.diffIndex].shift);
+  const maze = state.maze || mazeFromSeed(mazeSeed(state.runSeed, state.level), state.gridIndex ?? 1, heat);
   state.maze = maze;
   makeActors(state, maze);
   state.player.mercy = 1.25;
@@ -1488,15 +1914,15 @@ function tryRift(state, ent) {
   state.events.push({ type: 'rift', x: nx, y: ny, who: ent.kind });
 }
 
-    return { COLS, ROWS, TILE, UP, DOWN, LEFT, RIGHT, SPEED_PRESETS, DIFF_PRESETS, GHOST_DEFS, createMatch, begin, step, applySettings, speedMeter };
+    return { COLS, ROWS, TILE, UP, DOWN, LEFT, RIGHT, SPEED_PRESETS, DIFF_PRESETS, GHOST_DEFS, createMatch, begin, step, loadLevel, applySettings, speedMeter, lightValue, setGrid };
   })();
-  const { COLS, ROWS, TILE, UP, DOWN, LEFT, RIGHT, SPEED_PRESETS, DIFF_PRESETS, GHOST_DEFS, createMatch, begin, step, applySettings, speedMeter } = sim;
+  const { COLS, ROWS, TILE, UP, DOWN, LEFT, RIGHT, SPEED_PRESETS, DIFF_PRESETS, GHOST_DEFS, createMatch, begin, step, loadLevel, applySettings, speedMeter, lightValue, setGrid } = sim;
 const SETTINGS_KEY = 'neonMuncher.settings.v1';
 const BEST_KEY = 'neonMuncher.best.v1';
 const HISTORY_KEY = 'neonMuncher.history.v1';
 const STEP = 1 / 120;
-const GRID_ZOOM = [1, 1, 1, 1];
 const GRID_LABEL = ['Wide', 'Classic', 'Near', 'Close'];
+const GRID_HINT = ['big pieces', 'classic size', 'smaller pieces', 'tiny pieces'];
 
 const canvas = document.getElementById('game');
 const wrap = document.getElementById('boardWrap');
@@ -1537,7 +1963,9 @@ let best = loadBest();
 let history = loadHistory();
 let historyTab = 'top';
 let lastEntry = null;
-let state = createMatch({ speedIndex: settings.speed, diffIndex: settings.difficulty });
+let state = createMatch({ speedIndex: settings.speed, diffIndex: settings.difficulty, gridIndex: settings.grid });
+function boardCols() { return state.cols || COLS; }
+function boardRows() { return state.rows || ROWS; }
 let wish = null;
 let paused = false;
 let reported = false;
@@ -1551,7 +1979,6 @@ let view = null;
 let acc = 0;
 let last = 0;
 let shown = {};
-let gridShown = GRID_ZOOM[settings.grid] || GRID_ZOOM[1];
 
 function loadSettings() {
   const base = { speed: 1, difficulty: 1, muted: false, control: 'both', grid: 1, console: false, theme: systemTheme() };
@@ -1795,6 +2222,7 @@ uniform vec2 u_grid;
 uniform vec2 u_res;
 uniform vec4 u_fit;
 uniform vec4 u_flags;
+uniform vec4 u_more;
 uniform float u_time;
 uniform float u_flash;
 uniform float u_light;
@@ -1875,6 +2303,23 @@ void main(){
     if(id>4.5 && id<5.5){
       col+=mix(vec3(0.15,0.35,0.7), vec3(0.25,0.32,0.5), day)*mix(0.12,0.16,day);
     }
+    if(id>8.5 && id<9.5 && u_more.x>0.5){
+      float pud=length(l*vec2(1.05,1.35))-0.3;
+      col=mix(col, vec3(0.42,0.1,0.62), smoothstep(0.1,-0.12,pud));
+      col+=vec3(0.7,0.3,1.0)*exp(-abs(pud)*5.0)*0.25;
+    }
+    if(id>9.5 && id<10.5 && u_more.y>0.5){
+      float dia=abs(l.x)+abs(l.y)-0.2;
+      col=mix(col, vec3(0.25,1.0,0.82), smoothstep(0.08,0.0,dia));
+      col+=vec3(0.4,1.0,0.85)*exp(-abs(dia)*6.0)*0.35;
+    }
+    if(id>10.5 && id<11.5 && u_more.z>0.5){
+      float w=sin(u_time*(3.1+u_more.w*0.28)+tile.x*1.3+tile.y*0.7);
+      float hot=smoothstep(0.05,0.35,w);
+      float core=length(l)-0.16;
+      col=mix(col, mix(vec3(0.12,0.22,0.45), vec3(1.0,0.92,0.35), hot), 0.45);
+      if(core<0.0) col=mix(vec3(0.45,0.7,1.0), vec3(1.0,0.95,0.55), hot);
+    }
   }
   float vig=smoothstep(1.25,0.55,length(m));
   col*=mix(0.92,1.0,vig);
@@ -1917,8 +2362,10 @@ void main(){
   vec3 col=v_col;
   float extra=0.0;
   if(kind<0.5){
-    d=length(p)-0.34;
+    float prize=step(0.5, v_aux);
+    d=length(p)-(0.32+prize*0.1);
     col=mix(vec3(1.0,0.94,0.78), vec3(0.86,0.42,0.02), step(0.5,u_light));
+    col=mix(col, vec3(1.0,0.78,0.16), prize);
     col+=vec3(1.0)*smoothstep(0.28,0.0,length(p-vec2(-0.1,0.12)))*0.55;
   } else if(kind<1.5){
     float pulse=0.5+0.5*sin(u_time*6.5);
@@ -1928,23 +2375,26 @@ void main(){
     col=mix(vec3(1.0,0.95,0.8), vec3(1.0,0.55,0.85), 0.35+0.35*pulse);
     extra=0.25*pulse;
   } else if(kind<2.5){
-    float ang=atan(p.y,p.x)+v_aux;
+    float ca=cos(v_aux);
+    float sa=sin(v_aux);
+    vec2 faceDir=vec2(ca, -sa);
+    vec2 side=vec2(-faceDir.y, faceDir.x);
+    if(side.y<0.0) side=-side;
+    vec2 upDir=side;
+    float faceAng=atan(faceDir.y, faceDir.x);
+    float ang=atan(p.y,p.x)-faceAng;
     ang=mod(ang+3.14159265, 6.2831853)-3.14159265;
     float mouth=clamp(v_aux2, 0.02, 1.2);
     float body=length(p)-0.72;
     float bite=mouth-abs(ang);
     float pac=max(body, bite);
     d=pac;
-    float ca=cos(v_aux);
-    float sa=sin(v_aux);
-    vec2 faceDir=vec2(ca, -sa);
-    vec2 upDir=vec2(sa, ca);
-    vec2 eyeC=faceDir*-0.12+upDir*0.22;
-    vec2 pupilAt=eyeC+faceDir*0.07;
+    vec2 eyeC=faceDir*-0.14+upDir*0.26;
+    vec2 pupilAt=eyeC+faceDir*0.08;
     float munchEye=length(p-eyeC)-0.2;
     float munchPupil=length(p-pupilAt)-0.09;
     float munchGlint=length(p-eyeC-upDir*0.06+faceDir*0.02)-0.045;
-    float cheek=length(p-(eyeC+faceDir*0.28))-0.09;
+    float cheek=length(p-(eyeC+faceDir*0.22))-0.09;
     col=mix(vec3(1.0,0.9,0.22), vec3(1.0,0.55,0.02), smoothstep(-0.35,0.7,dot(p,faceDir)));
     col=mix(col, vec3(1.0,0.98,0.72), smoothstep(0.02,-0.16,body)*0.7);
     if(body<0.0 && pac>0.0) col=mix(vec3(0.45,0.05,0.1), vec3(1.0,0.42,0.16), smoothstep(mouth,0.0,abs(ang)));
@@ -2085,7 +2535,7 @@ class View {
       for (const name of names) out[name] = gl.getUniformLocation(prog, name);
       return out;
     };
-    this.mazeU = grab(this.mazeProg, ['u_grid', 'u_res', 'u_fit', 'u_time', 'u_flash', 'u_light', 'u_flags', 'u_tiles']);
+    this.mazeU = grab(this.mazeProg, ['u_grid', 'u_res', 'u_fit', 'u_time', 'u_flash', 'u_light', 'u_flags', 'u_more', 'u_tiles']);
     this.mazeAttr = gl.getAttribLocation(this.mazeProg, 'a_pos');
     this.spriteU = grab(this.spriteProg, ['u_grid', 'u_fit', 'u_time', 'u_light']);
     this.spriteAttr = [
@@ -2119,14 +2569,14 @@ class View {
   computeFit(zoom, shakeX, shakeY) {
     const w = this.canvas.width;
     const h = this.canvas.height;
-    const z = Math.min(1, zoom * gridShown);
+    const z = Math.min(1, zoom);
     this.fit = [z, z, (shakeX / w) * 2, (shakeY / h) * 2];
   }
   upload(base, mazeIndex) {
     if (!this.gl || this.tileMaze === mazeIndex) return;
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, COLS, ROWS, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, base);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, boardCols(), boardRows(), 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, base);
     this.tileMaze = mazeIndex;
   }
   push(cx, cy, size, kind, aux, aux2, r, g, b) {
@@ -2166,7 +2616,7 @@ class View {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.tri);
     gl.enableVertexAttribArray(this.mazeAttr);
     gl.vertexAttribPointer(this.mazeAttr, 2, gl.FLOAT, false, 0, 0);
-    gl.uniform2f(mu.u_grid, COLS, ROWS);
+    gl.uniform2f(mu.u_grid, boardCols(), boardRows());
     gl.uniform2f(mu.u_res, w, h);
     gl.uniform4fv(mu.u_fit, this.fit);
     gl.uniform1f(mu.u_time, state.time);
@@ -2174,6 +2624,8 @@ class View {
     gl.uniform1f(mu.u_light, day);
     gl.uniform4f(mu.u_flags,
       state.hazards.ice ? 1 : 0, state.hazards.rift ? 1 : 0, state.hazards.phase ? 1 : 0, state.hazards.shutter ? 1 : 0);
+    gl.uniform4f(mu.u_more,
+      state.hazards.tar ? 1 : 0, state.hazards.boost ? 1 : 0, state.hazards.volt ? 1 : 0, state.diffIndex || 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.uniform1i(mu.u_tiles, 0);
@@ -2192,7 +2644,7 @@ class View {
       gl.enableVertexAttribArray(attr);
       gl.vertexAttribPointer(attr, size, gl.FLOAT, false, stride, off);
     }
-    gl.uniform2f(su.u_grid, COLS, ROWS);
+    gl.uniform2f(su.u_grid, boardCols(), boardRows());
     gl.uniform4fv(su.u_fit, this.fit);
     gl.uniform1f(su.u_time, state.time);
     gl.uniform1f(su.u_light, day);
@@ -2207,9 +2659,25 @@ class View {
     ctx.fillStyle = day ? '#f6f1e6' : '#070814';
     ctx.fillRect(0, 0, w, h);
     const base = state.base;
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < COLS; x++) {
-        if (base[y * COLS + x] !== TILE.WALL) continue;
+    const cols = boardCols();
+    const rows = boardRows();
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const id = base[y * cols + x];
+        if (id !== TILE.WALL) {
+          const hazards = state.hazards;
+          let fill = '';
+          if (id === TILE.TAR && hazards.tar) fill = 'rgba(120, 40, 170, 0.55)';
+          else if (id === TILE.BOOST && hazards.boost) fill = 'rgba(40, 230, 190, 0.7)';
+          else if (id === TILE.VOLT && hazards.volt) fill = 'rgba(255, 220, 80, 0.45)';
+          else if (id === TILE.ICE && hazards.ice) fill = 'rgba(80, 170, 255, 0.28)';
+          if (!fill) continue;
+          const p = this.px(x, y);
+          const q = this.px(x + 1, y + 1);
+          ctx.fillStyle = fill;
+          ctx.fillRect(p[0], p[1], q[0] - p[0], q[1] - p[1]);
+          continue;
+        }
         const p = this.px(x, y);
         const q = this.px(x + 1, y + 1);
         const rw = q[0] - p[0];
@@ -2244,15 +2712,20 @@ class View {
         ctx.moveTo(cx, cy);
         ctx.arc(cx, cy, rad, aux + mouth, aux + Math.PI * 2 - mouth);
         ctx.fill();
-        const ex = cx - Math.cos(aux) * rad * 0.22 + Math.sin(aux) * rad * 0.2;
-        const ey = cy - Math.sin(aux) * rad * 0.22 - Math.cos(aux) * rad * 0.2;
+        const cax = Math.cos(aux);
+        const say = Math.sin(aux);
+        let sx = -say;
+        let sy = cax;
+        if (sy > 0) { sx = -sx; sy = -sy; }
+        const ex = cx + (-cax * 0.16 + sx * 0.26) * rad;
+        const ey = cy + (-say * 0.16 + sy * 0.26) * rad;
         ctx.fillStyle = '#fff';
         ctx.beginPath();
         ctx.arc(ex, ey, rad * 0.16, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#1a1208';
         ctx.beginPath();
-        ctx.arc(ex + Math.cos(aux) * rad * 0.05, ey + Math.sin(aux) * rad * 0.05, rad * 0.07, 0, Math.PI * 2);
+        ctx.arc(ex + cax * rad * 0.07, ey + say * rad * 0.07, rad * 0.07, 0, Math.PI * 2);
         ctx.fill();
       } else if (kind > 2.5 && kind < 5.5) {
         ctx.arc(cx, cy - rad * 0.05, rad * 0.85, Math.PI, 0);
@@ -2281,8 +2754,8 @@ class View {
     }
   }
   px(tx, ty) {
-    const mX = (tx / COLS) * 2 - 1;
-    const mY = 1 - (ty / ROWS) * 2;
+    const mX = (tx / boardCols()) * 2 - 1;
+    const mY = 1 - (ty / boardRows()) * 2;
     const nX = mX * this.fit[0] + this.fit[2];
     const nY = mY * this.fit[1] + this.fit[3];
     return [(nX * 0.5 + 0.5) * this.canvas.width, (1 - (nY * 0.5 + 0.5)) * this.canvas.height];
@@ -2313,8 +2786,9 @@ function zoomFor(s) {
 
 function lerpActor(ent, alpha) {
   let dx = ent.x - ent.px;
-  if (dx > COLS / 2) dx -= COLS;
-  else if (dx < -COLS / 2) dx += COLS;
+  const cols = boardCols();
+  if (dx > cols / 2) dx -= cols;
+  else if (dx < -cols / 2) dx += cols;
   return { x: ent.px + dx * alpha, y: ent.py + (ent.y - ent.py) * alpha };
 }
 
@@ -2334,11 +2808,15 @@ function buildSprites(view, alpha) {
     }
   }
   const dots = state.dots;
-  for (let y = 0; y < ROWS; y++) {
-    for (let x = 0; x < COLS; x++) {
-      const d = dots[y * COLS + x];
-      if (d === 1) view.push(x + 0.5, y + 0.5, 0.46, 0, 0, 0, 1, 0.94, 0.78);
-      else if (d === 2) view.push(x + 0.5, y + 0.5, 1.15, 1, 0, 0, 1, 0.9, 0.7);
+  const cols = boardCols();
+  const rows = boardRows();
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const d = dots[y * cols + x];
+      if (d === 1 || d === 3) {
+        const prize = d === 3;
+        view.push(x + 0.5, y + 0.5, prize ? 0.62 : 0.46, 0, prize ? 1 : 0, 0, prize ? 1 : 1, prize ? 0.78 : 0.94, prize ? 0.16 : 0.78);
+      } else if (d === 2) view.push(x + 0.5, y + 0.5, 1.15, 1, 0, 0, 1, 0.9, 0.7);
     }
   }
   if (hazards.shutter) {
@@ -2421,6 +2899,8 @@ function onEvents() {
     if (e.type === 'dot') {
       audio.dot();
       if (particles.length < 50) burst(e.x, e.y, 1, 0.92, 0.7, 2, 2.2);
+    } else if (e.type === 'boost') {
+      floater(e.x, e.y, 'Boost');
     } else if (e.type === 'power') {
       audio.power();
       burst(e.x, e.y, 0.5, 0.7, 1, 16, 4);
@@ -2528,11 +3008,23 @@ function syncHUD() {
     flags.ice ? 'ice' : '',
     flags.rift ? 'rifts' : '',
     flags.crusher ? 'crushers' : '',
+    flags.tar ? 'tar' : '',
     flags.phase ? 'phase' : '',
+    flags.boost ? 'boost' : '',
+    flags.volt ? 'volt' : '',
   ].filter(Boolean).join(' · ');
   setText(ui.diffNow, DIFF_PRESETS[settings.difficulty].label + (extras ? ' · ' + extras : ' · open maze'));
   const gridLabel = GRID_LABEL[settings.grid] || 'Classic';
-  setText(ui.gridNow, gridLabel + ' · fills the canvas');
+  const gridHint = GRID_HINT[settings.grid] || GRID_HINT[1];
+  setText(ui.gridNow, gridLabel + ' · ' + gridHint);
+  paintSettingsLock();
+  const worth = document.getElementById('lightWorth');
+  if (worth) {
+    const now = lightValue(state.level);
+    const gold = flags.prize ? ' Gold lights pay ' + (now * 5) + '.' : '';
+    const climb = now >= 70 ? ' Top rate.' : ' Each level adds 5.';
+    setText(worth, now + ' points.' + gold + climb);
+  }
   paintPad();
   paintLives();
   paintBanner();
@@ -2688,6 +3180,25 @@ function paintSeg(group, value) {
     btn.setAttribute('aria-pressed', btn.getAttribute('data-value') === String(value) ? 'true' : 'false');
   });
 }
+function sessionLive() {
+  return state.mode === 'ready' || state.mode === 'playing' || state.mode === 'dying' || state.mode === 'clearing';
+}
+function paintSettingsLock() {
+  const card = document.querySelector('.settings');
+  if (!card) return;
+  const locked = sessionLive();
+  if (card.classList.contains('is-locked') === locked) return;
+  card.classList.toggle('is-locked', locked);
+  card.querySelectorAll('.seg button').forEach((btn) => {
+    btn.disabled = locked;
+    if (locked) {
+      if (btn.dataset.tip === undefined) btn.dataset.tip = btn.title || '';
+      btn.title = 'Locked until this game ends';
+    } else if (btn.dataset.tip !== undefined) {
+      btn.title = btn.dataset.tip;
+    }
+  });
+}
 function bindSettings() {
   document.querySelectorAll('[data-setting]').forEach((group) => {
     const key = group.getAttribute('data-setting');
@@ -2707,9 +3218,14 @@ function bindSettings() {
     if (!group) return;
     const key = group.getAttribute('data-setting');
     const raw = btn.getAttribute('data-value');
+    if (sessionLive()) return;
     if (key === 'control') settings.control = raw === 'keys' || raw === 'mouse' ? raw : 'both';
     else if (key === 'speed') settings.speed = raw | 0;
-    else if (key === 'grid') settings.grid = clampIndex(raw | 0, 3, 1);
+    else if (key === 'grid') {
+      settings.grid = clampIndex(raw | 0, 3, 1);
+      setGrid(state, settings.grid);
+      layout();
+    }
     else settings.difficulty = raw | 0;
     paintSeg(group, key === 'control' ? settings.control : raw);
     saveSettings();
@@ -2754,8 +3270,8 @@ function dirFromClient(clientX, clientY) {
   const ny = 1 - ((clientY - rect.top) / rect.height) * 2;
   const mX = (nx - fit[2]) / (fit[0] || 1);
   const mY = (ny - fit[3]) / (fit[1] || 1);
-  const tx = (mX * 0.5 + 0.5) * COLS;
-  const ty = (0.5 - mY * 0.5) * ROWS;
+  const tx = (mX * 0.5 + 0.5) * boardCols();
+  const ty = (0.5 - mY * 0.5) * boardRows();
   const dx = tx - state.player.x;
   const dy = ty - state.player.y;
   if (dx * dx + dy * dy < 0.2) return wish;
@@ -2901,6 +3417,23 @@ function pollPad() {
   }
 }
 
+function leaveRun() {
+  paused = false;
+  if (audio.ctx) audio.ctx.resume();
+  wish = null;
+  particles.length = 0;
+  floaters.length = 0;
+  state.score = 0;
+  state.deaths = 0;
+  state.cause = '';
+  state.extra = false;
+  state.runSeed = 0;
+  loadLevel(state, 1, false);
+  state.mode = 'menu';
+  state.shownSpeed = state.speedTo;
+  state.speedU = 1;
+  shown.lives = -1;
+}
 function startGame() {
   audio.unlock();
   audio.start();
@@ -2954,13 +3487,15 @@ function layout() {
   const tuneH = tuneShown ? tune.offsetHeight + 12 : 0;
   const stageStyle = stage ? getComputedStyle(stage) : null;
   const padY = stageStyle ? (parseFloat(stageStyle.paddingTop) || 0) + (parseFloat(stageStyle.paddingBottom) || 0) : 0;
+  const chip = ui.mazeName;
+  const chipH = chip ? chip.offsetHeight + 8 : 0;
   const innerW = contentWidth(stage);
   const availW = Math.max(160, Math.min(innerW || vw, vw - 8));
   if (consoleOn && stage) {
     const w = Math.max(160, Math.floor(contentWidth(stage)));
-    const h = Math.round(w * ROWS / COLS);
+    const h = Math.round(w * boardRows() / boardCols());
     const gap = 10;
-    const need = padY + h + gap + (dpadShown ? dpad.offsetHeight : 0) + 8;
+    const need = padY + chipH + h + gap + (dpadShown ? dpad.offsetHeight : 0) + 8;
     stage.style.minHeight = Math.ceil(need) + 'px';
     wrap.style.width = w + 'px';
     wrap.style.height = h + 'px';
@@ -2969,13 +3504,13 @@ function layout() {
   }
   if (stage) stage.style.minHeight = '';
   const availH = compact
-    ? Math.max(200, vh - top - modeH - dpadH - padY - tuneH - 18)
-    : Math.max(260, vh - (stage ? stage.getBoundingClientRect().top : top) - dpadH - padY - 28);
+    ? Math.max(200, vh - top - modeH - dpadH - padY - tuneH - chipH - 18)
+    : Math.max(260, vh - (stage ? stage.getBoundingClientRect().top : top) - dpadH - padY - chipH - 28);
   let w = Math.floor(availW);
-  let h = Math.round(w * ROWS / COLS);
+  let h = Math.round(w * boardRows() / boardCols());
   if (h > availH) {
     h = Math.floor(availH);
-    w = Math.round(h * COLS / ROWS);
+    w = Math.round(h * boardCols() / boardRows());
   }
   wrap.style.width = w + 'px';
   wrap.style.height = h + 'px';
@@ -2988,8 +3523,6 @@ function frame(now) {
     if (!last) last = now;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    const gz = GRID_ZOOM[settings.grid] || GRID_ZOOM[1];
-    gridShown += (gz - gridShown) * Math.min(1, dt * 5);
     pollPad();
     if (steer === 'mouse' && mouseOn() && state.mode === 'playing' && !paused && overBoard(pointer.x, pointer.y)) {
       setWish(dirFromClient(pointer.x, pointer.y));
@@ -3054,6 +3587,7 @@ function boot() {
     audio.unlock();
     if (a === 'start') startGame();
     else if (a === 'resume') { paused = false; if (audio.ctx) audio.ctx.resume(); }
+    else if (a === 'quit') leaveRun();
   }
   wrap.addEventListener('pointerdown', (e) => {
     const action = e.target.closest ? e.target.closest('[data-action]') : null;

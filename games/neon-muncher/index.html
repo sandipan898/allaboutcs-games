@@ -66,9 +66,9 @@
 
     <main class="layout">
       <section id="stage" class="stage">
+        <div id="mazeName" class="maze-chip">Lantern Yard</div>
         <div id="boardWrap" class="board-wrap">
           <canvas id="game" aria-label="Neon Muncher maze"></canvas>
-          <div id="mazeName" class="maze-chip">Lantern Yard</div>
           <div id="floaters" class="floaters" aria-hidden="true"></div>
           <div id="banner" class="banner" aria-live="polite">
             <b id="bannerTitle"></b>
@@ -93,7 +93,7 @@
               <p class="muted">The ghosts will hold still.</p>
               <div class="btn-row">
                 <button class="btn primary" type="button" data-action="resume">Resume</button>
-                <button class="btn ghost" type="button" data-action="start">Restart</button>
+                <button class="btn ghost" type="button" data-action="quit">End the run</button>
               </div>
             </div>
             <div class="screen hidden" data-screen="over">
@@ -145,14 +145,14 @@
             <div class="readout" id="diffNow">Tuned · open maze</div>
           </div>
           <div class="setting">
-            <label>Grid <span class="muted">· zoom</span></label>
+            <label>Grid <span class="muted">· piece size</span></label>
             <div class="seg" data-setting="grid">
-              <button type="button" data-value="0">Wide</button>
-              <button type="button" data-value="1" aria-pressed="true">Classic</button>
-              <button type="button" data-value="2">Near</button>
-              <button type="button" data-value="3">Close</button>
+              <button type="button" data-value="0" title="Zoomed in: big pieces">Wide</button>
+              <button type="button" data-value="1" aria-pressed="true" title="Classic size">Classic</button>
+              <button type="button" data-value="2" title="Zoomed out: smaller pieces">Near</button>
+              <button type="button" data-value="3" title="Zoomed out: tiny pieces">Close</button>
             </div>
-            <div class="readout" id="gridNow">Classic · fills the canvas</div>
+            <div class="readout" id="gridNow">Classic · classic size</div>
           </div>
           <div class="setting">
             <label>Controls</label>
@@ -172,7 +172,7 @@
           <hr class="rule" />
           <h2>In the maze</h2>
           <ul class="guide">
-            <li><i class="g-dot"></i><div><b>Light</b><span>10 points. Clear them all.</span></div></li>
+            <li><i class="g-dot"></i><div><b>Light</b><span id="lightWorth">10 points on level 1. Each level adds 5, up to 70.</span></div></li>
             <li><i class="g-power"></i><div><b>Energizer</b><span>They run. Chain doubles: 200, 400, 800, 1600.</span></div></li>
             <li><i class="g-fruit"></i><div><b>Fruit</b><span>Cherries, gems and the rest pop up as you eat. Grab them before they fade.</span></div></li>
             <li><i class="g-shut"></i><div><b>Shutter</b><span>Slams on you and on them. Wait, then slip.</span></div></li>
@@ -180,6 +180,9 @@
             <li><i class="g-rift"></i><div><b>Rift</b><span>Throws you across the maze.</span></div></li>
             <li><i class="g-crush"></i><div><b>Crusher</b><span>Patrols a lane. Don't meet it.</span></div></li>
             <li><i class="g-phase"></i><div><b>Phase bar</b><span>Blinks solid. Cross in the gap.</span></div></li>
+            <li><i class="g-tar"></i><div><b>Tar</b><span>Drags your line. The hunters keep their pace.</span></div></li>
+            <li><i class="g-boost"></i><div><b>Boost</b><span>Kicks you along the way you are facing.</span></div></li>
+            <li><i class="g-volt"></i><div><b>Volt</b><span>Flares on a timer. Cross while it is dim.</span></div></li>
           </ul>
           <hr class="rule" />
           <h2>Why it sticks</h2>

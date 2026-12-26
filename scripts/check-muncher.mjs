@@ -1,5 +1,5 @@
 // Behaviour checks for Neon Muncher's maze simulation.
-import { createMatch, begin, step, loadLevel, LEFT, RIGHT, UP, DOWN, TILE, COLS, canWalk, hazardFlags, playerTargetSpeed, MAZES, mazeFromSeed, DIFF_PRESETS } from '../games/neon-muncher/sim.mjs';
+import { createMatch, begin, step, loadLevel, LEFT, RIGHT, UP, DOWN, TILE, COLS, canWalk, hazardFlags, playerTargetSpeed, lightValue, MAZES, mazeFromSeed, LIGHT_TARGETS, LIGHT_SLACK, mazeChange, reachTiles, DIFF_PRESETS } from '../games/neon-muncher/sim.mjs';
 
 const dirs = [RIGHT, LEFT, UP, DOWN];
 let failed = 0;
@@ -45,11 +45,101 @@ assert(playerTargetSpeed(5, 1) > playerTargetSpeed(1, 1), 'speed rises with leve
 assert(!hazardFlags(1, 1).shutter && hazardFlags(2, 1).shutter, 'tuned shutters arrive on level 2');
 assert(!hazardFlags(1, 0).shutter, 'gentle delays shutters');
 assert(hazardFlags(1, 3).shutter && hazardFlags(1, 3).ice && hazardFlags(2, 3).crusher, 'relentless starts hot and adds crushers next');
+assert(lightValue(1) === 10 && lightValue(3) === 20 && lightValue(20) === 70, 'lights pay more on later levels');
+assert(hazardFlags(4, 1).tar && hazardFlags(5, 1).boost && !hazardFlags(1, 1).volt && hazardFlags(7, 1).volt, 'later levels add tar, boost, and volt');
+function openTiles(maze) {
+  let n = 0;
+  for (const t of maze.base) if (t !== TILE.WALL && t !== TILE.HOUSE && t !== TILE.DOOR) n++;
+  return n;
+}
+function doubleLanes(maze) {
+  const cols = maze.cols;
+  const rows = maze.rows;
+  const open = (t) => t === TILE.FLOOR || t === TILE.TUNNEL || t === TILE.ICE || t === TILE.TAR || t === TILE.BOOST || t === TILE.VOLT;
+  let runs = 0;
+  const note = (run) => { if (run >= 3) runs++; };
+  for (let y = 0; y < rows - 1; y++) {
+    let run = 0;
+    for (let x = 0; x < cols; x++) {
+      if (open(maze.base[y * cols + x]) && open(maze.base[(y + 1) * cols + x])) run++;
+      else { note(run); run = 0; }
+    }
+    note(run);
+  }
+  for (let x = 0; x < cols - 1; x++) {
+    let run = 0;
+    for (let y = 0; y < rows; y++) {
+      if (open(maze.base[y * cols + x]) && open(maze.base[y * cols + x + 1])) run++;
+      else { note(run); run = 0; }
+    }
+    note(run);
+  }
+  return runs;
+}
+const families = new Set();
+for (let n = 1; n <= 24; n++) families.add(mazeFromSeed(n * 104729, 1, 4).family);
+assert(families.size >= 5, 'maze patterns vary, got ' + families.size);
+const wide = mazeFromSeed(104729, 0, 1);
+const classic = mazeFromSeed(104729, 1, 1);
+const close = mazeFromSeed(104729, 3, 1);
+assert(wide.cols === 20 && wide.rows === 22, 'wide board is 20×22');
+assert(classic.cols === 28 && classic.rows === 31, 'classic board is 28×31');
+assert(close.cols === 44 && close.rows === 49, 'close board is 44×49');
+assert(wide.cols < classic.cols && classic.cols < close.cols, 'denser grids have more, smaller cells');
+assert(openTiles(close) > openTiles(wide), 'the close board holds more of the maze');
+let clean = 0;
+for (let n = 1; n <= 12; n++) {
+  const seed = n * 104729;
+  if (doubleLanes(mazeFromSeed(seed, 0, 1)) === 0 && doubleLanes(mazeFromSeed(seed, 1, 1)) === 0) clean++;
+}
+assert(clean === 12, 'level 1 corridors stay one tile wide, ' + clean + ' of 12');
+for (const grid of [0, 1, 2, 3]) {
+  for (const heat of [1, 2, 5, 9]) {
+    const layouts = new Set();
+    let uneven = 0;
+    let doubled = 0;
+    for (let n = 1; n <= 60; n++) {
+      const maze = mazeFromSeed(Math.imul(n, 747796405) >>> 0, grid, heat);
+      const lights = maze.dots.reduce((sum, d) => sum + (d ? 1 : 0), 0);
+      const target = LIGHT_TARGETS[grid][heat <= 1 ? 0 : 1];
+      if (Math.abs(lights - target) > target * LIGHT_SLACK || maze.pelletTotal !== lights) uneven++;
+      if (doubleLanes(maze)) doubled++;
+      layouts.add(maze.base.map((t) => (t === TILE.WALL ? 1 : 0)).join(''));
+    }
+    const at = 'grid ' + grid + ' heat ' + heat;
+    assert(uneven === 0, at + ' keeps nearly the same number of lights, ' + uneven + ' differ');
+    assert(doubled === 0, at + ' keeps single lanes, ' + doubled + ' doubled');
+    assert(layouts.size >= 40, at + ' mazes vary, ' + layouts.size + ' of 60');
+  }
+}
+
+for (const grid of [0, 1, 2, 3]) {
+  const match = createMatch({ gridIndex: grid });
+  let least = 1;
+  for (let n = 0; n < 40; n++) {
+    const last = match.base;
+    begin(match);
+    least = Math.min(least, mazeChange(last, match.base));
+  }
+  for (let level = 1; level <= 12; level++) {
+    loadLevel(match, level, true);
+    const got = reachTiles(match.base, { x: Math.floor(match.player.x), y: Math.floor(match.player.y) });
+    assert(!match.dots.some((d, i) => d && !got[i]), 'grid ' + grid + ' level ' + level + ' every light can be reached over ice and rifts');
+  }
+  begin(match);
+  for (let t = 0; t < 1800; t++) {
+    match.player.mercy = 9;
+    match.eatenLife = 999;
+    step(match, 1 / 60, null);
+    for (const g of match.ghosts) assert(tileOf(match, g.x, g.y) !== TILE.WALL, 'grid ' + grid + ' ' + g.name + ' stays out of walls');
+  }
+  assert(least >= 0.1, 'grid ' + grid + ' new games look different, least ' + (least * 100).toFixed(0) + '%');
+}
 
 function tileOf(state, x, y) {
   const tx = Math.floor(((x % COLS) + COLS) % COLS);
   const ty = Math.floor(y);
-  if (ty < 0 || ty >= 31) return TILE.WALL;
+  if (ty < 0 || ty >= state.rows) return TILE.WALL;
   return state.base[ty * COLS + tx];
 }
 
