@@ -4,10 +4,17 @@
 import { settings, store, save } from './settings.js';
 import { ORDER, TIERS, guessTier } from './render/tiers.js';
 
+const asked = new URLSearchParams(location.search).get('quality');
+const forced = Object.hasOwn(TIERS, asked) ? asked : null;
+
+// The level the game will open with. Models are built for it before the view exists.
+export function firstTier(guess) {
+  if (forced || settings.quality !== 'auto') return forced || settings.quality;
+  return (store.tier?.gpu === guess.name && store.tier.good) || guess.tier;
+}
+
 export function createQuality(gl, view) {
   const guess = guessTier(gl);
-  const asked = new URLSearchParams(location.search).get('quality');
-  const forced = Object.hasOwn(TIERS, asked) ? asked : null;
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   let queries = [];
   let gpu = 0;
@@ -41,11 +48,7 @@ export function createQuality(gl, view) {
   const q = {
     guess,
     loaded: '',
-    choose() {
-      if (!auto()) { change(forced || settings.quality, 1); return; }
-      const known = store.tier?.gpu === guess.name ? store.tier.good : null;
-      change(known || guess.tier, 1);
-    },
+    choose() { change(firstTier(guess), 1); },
     watch(menu) { climbing = menu; skip = 25; n = sum = 0; },
     begin() {
       if (!timer || queries.length > 3) return;
@@ -85,7 +88,8 @@ export function createQuality(gl, view) {
       else if (climbing && calm >= 2 && scale >= 0.85) {
         const next = ORDER[index() + 1];
         // The next level costs about two and a half times as much, and a fight more again.
-        if (next && next !== failed && index() < ORDER.indexOf(guess.top) && (!gpu || gpu < 3.5)) change(next, 1);
+        // Ultra is only tried where the graphics chip's own clock says there is room.
+        if (next && next !== failed && index() < ORDER.indexOf(guess.top) && (gpu ? gpu < 3.5 : next !== 'ultra')) change(next, 1);
       }
     },
     report() {

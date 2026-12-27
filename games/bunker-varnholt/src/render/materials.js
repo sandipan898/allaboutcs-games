@@ -2,6 +2,10 @@
 // props, machines and the weapon in hand read the same light from a grid of probes.
 // On top come the flashlight (with shadows), two moving point lights for muzzle
 // flashes and explosions, and highlights from the nearest ceiling lamps.
+//
+// Surfaces are physically based: GGX highlights, roughness and occlusion maps,
+// and a clear coat over paint and varnish. The better quality levels also reflect
+// a live HDR picture of the room, and wet floors mirror what stands on them.
 import * as THREE from 'three';
 import { OX, ON, ROOMS } from '../sim/level.js';
 
@@ -20,6 +24,7 @@ flat varying vec4 vMat;
 flat varying float vRoom;
 varying vec3 vView;
 varying vec3 vN;
+varying vec3 vW;
 uniform vec3 uLamp[${COUNT * GROUPS}];
 uniform vec3 uScale;
 uniform sampler2D uRoomMap;
@@ -63,6 +68,7 @@ void main() {
   vTex = aUv;
   vMat = aMat;
   vView = mvPosition.xyz;
+  vW = wp.xyz;
   vN = normalize(transformedNormal);
   #ifdef WORLD
     int r = int(aInfo.x + 0.5);
@@ -101,11 +107,39 @@ flat varying vec4 vMat;
 flat varying float vRoom;
 varying vec3 vView;
 varying vec3 vN;
+varying vec3 vW;
 uniform sampler2DArray uSurf;
 uniform vec4 uFog;
 uniform float uTime;
 #ifdef RELIEF
   uniform sampler2DArray uRelief;
+  uniform sampler2D uNoise;
+#endif
+#ifdef ENV
+  uniform samplerCube uEnv;
+  uniform vec3 uEnvPos;
+  uniform vec3 uBoxMin;
+  uniform vec3 uBoxMax;
+  uniform float uEnvLod;
+  // The picture was taken from one point. Following the ray to the walls of the
+  // room first puts reflections where the real things are.
+  vec3 envAt(vec3 r, float rough) {
+    if (any(lessThan(vW, uBoxMin)) || any(greaterThan(vW, uBoxMax))) return textureLod(uEnv, r, rough * uEnvLod).rgb;
+    vec3 far = max((uBoxMax - vW) / r, (uBoxMin - vW) / r);
+    float t = max(0.0, min(min(far.x, far.y), far.z));
+    return textureLod(uEnv, vW + r * t - uEnvPos, rough * uEnvLod).rgb;
+  }
+  vec3 envShine(vec3 f0, float rough, float nv) {
+    vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+    vec2 ab = vec2(-1.04, 1.04) * a + r.zw;
+    return f0 * ab.x + ab.y;
+  }
+#endif
+#ifdef MIRROR
+  uniform sampler2D uMirror;
+  uniform mat4 uMirrorMat;
+  uniform vec2 uMirrorAt; // height of the mirrored floor, and how much of it shows
 #endif
 #ifdef LAMPS
   uniform vec4 uNear[LAMPS];
@@ -128,15 +162,26 @@ uniform float uTime;
   uniform vec3 uRim;
 #endif
 
-vec3 gDiff, gSpec;
-void lit(vec3 L, vec3 color, vec3 N, vec3 V, float shin, vec3 f0) {
-  float nl = max(dot(N, L), 0.0);
-  gDiff += color * nl;
-  #ifdef RELIEF
+vec3 gDiff, gSpec, gCoat;
+float gCoatK, gCoatA;
+#ifdef RELIEF
+  float ggx(vec3 N, vec3 V, vec3 L, float a, out float vh) {
     vec3 H = normalize(L + V);
-    float nh = max(dot(N, H), 0.0);
-    vec3 F = f0 + (1.0 - f0) * pow(1.0 - max(dot(V, H), 0.0), 5.0);
-    gSpec += color * nl * F * pow(nh, shin) * (shin + 8.0) * 0.05;
+    float nh = max(dot(N, H), 0.0), nl = max(dot(N, L), 0.0), nv = abs(dot(N, V)) + 1e-4;
+    vh = max(dot(V, H), 0.0);
+    float a2 = a * a;
+    float d = nh * nh * (a2 - 1.0) + 1.0;
+    // Diffuse light here is not divided by pi, so neither is the highlight.
+    return min(a2 / (d * d) * 0.5 / (mix(2.0 * nl * nv, nl + nv, a) + 1e-4), 400.0) * nl;
+  }
+#endif
+void lit(vec3 L, vec3 color, vec3 N, vec3 Ng, vec3 V, float a, vec3 f0) {
+  gDiff += color * max(dot(N, L), 0.0);
+  #ifdef RELIEF
+    float vh;
+    float k = ggx(N, V, L, a, vh);
+    gSpec += color * k * (f0 + (1.0 - f0) * pow(1.0 - vh, 5.0));
+    if (gCoatK > 0.0) { k = ggx(Ng, V, L, gCoatA, vh); gCoat += color * k * (0.04 + 0.96 * pow(1.0 - vh, 5.0)); }
   #endif
 }
 
@@ -149,8 +194,11 @@ void main() {
   vec4 surf = texture(uSurf, vec3(vTex, layer));
   vec3 albedo = surf.rgb * surf.rgb;
   float rough = vMat.y;
-  float metal = vMat.z;
+  // The builder packs the clear coat above the metalness.
+  float coat = floor(vMat.z * 0.5) * 0.125;
+  float metal = vMat.z - coat * 16.0;
   float ao = 1.0;
+  float wet = 0.0;
   #ifdef RELIEF
     vec4 rel = texture(uRelief, vec3(vTex, layer));
     vec2 nt = (rel.xy * 2.0 - 1.0) * (1.0 - smoothstep(14.0, 34.0, dist));
@@ -163,6 +211,15 @@ void main() {
     N = normalize(T * inv * nt.x + B * inv * nt.y + Ng * sqrt(max(0.05, 1.0 - dot(nt, nt))));
     rough = clamp(rel.z * vMat.y, 0.06, 1.0);
     ao = rel.w;
+    // Chips and rust have no varnish left on them.
+    coat *= smoothstep(0.86, 0.66, rel.z);
+    // Fine grain up close, where one repeat of the texture is not enough.
+    float near = 1.0 - smoothstep(0.6, 3.5, dist);
+    if (near > 0.0) {
+      vec4 grain = texture(uNoise, vTex * 5.0);
+      N = normalize(N + (T * (grain.b - 0.5) + B * (grain.a - 0.5)) * inv * near * 0.55 * rough);
+      albedo *= 1.0 + (grain.g - 0.5) * 0.5 * near * rough;
+    }
   #endif
   #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA) || defined(USE_INSTANCING_COLOR)
     albedo *= vColor.rgb;
@@ -180,6 +237,24 @@ void main() {
       albedo = mix(albedo, mix(paint, paint * 0.25, line) * lum, band * (1.0 - chips) * 0.92);
     }
     if (vWall.y < 0.5) albedo *= mix(0.5, 1.0, smoothstep(0.0, 0.5, vWall.x));
+    #ifdef RELIEF
+      // Stains far larger than the texture hide its repeats.
+      vec2 flat2 = vWall.y > 0.5 ? vW.xz : vec2(vW.x + vW.z, vW.y * 0.6);
+      vec4 stain = texture(uNoise, flat2 * 0.047);
+      vec4 stain2 = texture(uNoise, flat2 * 0.19 + 0.37);
+      albedo *= 0.72 + 0.56 * (stain.r * 0.65 + stain2.r * 0.35);
+      if (vWall.y > 0.5 && vWall.y < 1.5 && layer > 1.5 && layer < 3.5) {
+        // Standing water gathers in the low places.
+        float low = stain.r * 0.6 + stain2.r * 0.4 + (0.5 - surf.a) * 0.12;
+        wet = smoothstep(0.50, 0.575, low);
+        if (layer < 2.5) wet *= 0.55;
+        albedo *= mix(1.0, 0.45, wet);
+        rough = mix(rough, 0.05, wet);
+        ao = mix(ao, 1.0, wet);
+        vec2 ripple = texture(uNoise, vW.xz * 0.35 + vec2(uTime * 0.012, uTime * -0.009)).ba - 0.5;
+        N = normalize(mix(N, Ng + (T * ripple.x + B * ripple.y) * inv * 0.02, wet * 0.92));
+      }
+    #endif
     vec3 q = texture(uLightmap, vLight).rgb;
     q *= q;
     vec3 light = q.x * vMains + q.y * vEmerg + q.z * vAlarm;
@@ -187,11 +262,20 @@ void main() {
     vec3 light = vAmb * (0.55 + 0.75 * max(0.0, dot(N, normalize(vDir)) * 0.7 + 0.3));
   #endif
 
-  gDiff = vec3(0.0);
-  gSpec = vec3(0.0);
-  vec3 f0 = mix(vec3(0.04), albedo, metal);
-  float r2 = max(rough * rough, 0.004);
-  float shin = min(2.0 / (r2 * r2) - 1.6, 900.0);
+  gDiff = gSpec = gCoat = vec3(0.0);
+  gCoatK = coat;
+  // Metal has almost no colour of its own but what it reflects, so even dark steel must reflect some.
+  vec3 f0 = mix(vec3(0.04), albedo * 1.5 + 0.07, metal);
+  #ifdef RELIEF
+    // Where the surface turns quickly, a tight highlight would flicker.
+    vec3 dnx = dFdx(N), dny = dFdy(N);
+    float curl = min(0.12, 0.3 * (dot(dnx, dnx) + dot(dny, dny)));
+    float alpha = sqrt(min(1.0, max(rough * rough * rough * rough, 0.0004) + curl));
+    dnx = dFdx(Ng); dny = dFdy(Ng);
+    gCoatA = sqrt(0.0012 + min(0.25, 0.6 * (dot(dnx, dnx) + dot(dny, dny))));
+  #else
+    float alpha = 1.0;
+  #endif
 
   #ifdef LAMPS
     // Which way the baked light came from, estimated from the nearest lamps, so
@@ -207,9 +291,12 @@ void main() {
       if (g <= 0.0) continue;
       flatSum += a * g;
       bumpSum += a * max(dot(N, L), 0.0);
-      vec3 H = normalize(L + V);
-      vec3 F = f0 + (1.0 - f0) * pow(1.0 - max(dot(V, H), 0.0), 5.0);
-      gSpec += uNearCol[i] * a * F * pow(max(dot(N, H), 0.0), min(shin, 260.0)) * (min(shin, 260.0) + 8.0) * 0.03 * min(1.0, g * 4.0);
+      // Lamps have a size, which widens their highlight when they are close.
+      float vh;
+      float wide = min(1.0, alpha + 0.1 * inversesqrt(d2 + 0.2));
+      vec3 c = uNearCol[i] * a * min(1.0, g * 4.0) * 0.32;
+      gSpec += c * ggx(N, V, L, wide, vh) * (f0 + (1.0 - f0) * pow(1.0 - vh, 5.0));
+      if (coat > 0.0) gCoat += c * ggx(Ng, V, L, min(1.0, gCoatA + 0.1 * inversesqrt(d2 + 0.2)), vh) * (0.04 + 0.96 * pow(1.0 - vh, 5.0));
     }
     light *= clamp(bumpSum / flatSum, 0.35, 1.7);
   #endif
@@ -222,7 +309,7 @@ void main() {
     for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
       pl = pointLights[i];
       getPointLightInfo(pl, vView, dl);
-      lit(dl.direction, dl.color, N, V, shin, f0);
+      lit(dl.direction, dl.color, N, Ng, V, alpha, f0);
     }
     #pragma unroll_loop_end
   #endif
@@ -239,14 +326,40 @@ void main() {
         ss = spotLightShadows[i];
         dl.color *= (dl.visible && receiveShadow) ? getShadow(spotShadowMap[i], ss.shadowMapSize, ss.shadowIntensity, ss.shadowBias, ss.shadowRadius, vSpotLightCoord[i]) : 1.0;
       #endif
-      lit(dl.direction, dl.color, N, V, shin, f0);
+      lit(dl.direction, dl.color, N, Ng, V, alpha, f0);
     }
     #pragma unroll_loop_end
   #endif
 
-  vec3 sum = (light + gDiff) * albedo * (1.0 - metal * 0.75) + gSpec;
-  float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-  sum += light * (f0 + (1.0 - f0) * fres * 0.35) * (1.0 - rough * 0.75) * 0.7;
+  float nv = max(dot(N, V), 0.0);
+  #ifdef ENV
+    vec3 sum = (light + gDiff) * albedo * (1.0 - metal * 0.8) + gSpec;
+    vec3 up = inverseTransformDirection(N, viewMatrix);
+    vec3 r = inverseTransformDirection(reflect(-V, N), viewMatrix) + 1e-5;
+    // The baked light knows about corners and other rooms, the picture does not:
+    // scale the picture by how bright it is here compared with its average.
+    const vec3 LUM = vec3(0.3, 0.59, 0.11);
+    float here = clamp((dot(light, LUM) + 0.01) / (dot(textureLod(uEnv, up, uEnvLod).rgb, LUM) * 2.0 + 0.01), 0.05, 1.8);
+    vec3 env = envAt(r, rough) * here;
+    #if defined(MIRROR) && defined(WORLD)
+      if (vWall.y > 0.5 && vWall.y < 1.5 && abs(vW.y - uMirrorAt.x) < 0.05) {
+        vec4 q = uMirrorMat * vec4(vW, 1.0);
+        vec3 m = textureLod(uMirror, q.xy / q.w + up.xz * vec2(0.09, 0.05), rough * 6.0).rgb;
+        env = mix(env, m, uMirrorAt.y * smoothstep(0.62, 0.4, rough));
+      }
+    #endif
+    sum += env * envShine(f0, rough, nv) * mix(1.0, ao, 0.7);
+    if (coat > 0.0) {
+      float fc = (0.04 + 0.96 * pow(1.0 - max(dot(Ng, V), 0.0), 5.0)) * coat;
+      vec3 rc = inverseTransformDirection(reflect(-V, normalize(mix(Ng, N, 0.12))), viewMatrix) + 1e-5;
+      sum = sum * (1.0 - fc) + envAt(rc, 0.12) * here * fc + gCoat * coat;
+    }
+  #else
+    vec3 sum = (light + gDiff) * albedo * (1.0 - metal * 0.75) + gSpec + gCoat * coat;
+    sum += light * (f0 + (1.0 - f0) * pow(1.0 - nv, 4.0) * 0.35) * (1.0 - rough * 0.75) * 0.7;
+    // Without a picture of the room to reflect, varnish still brightens at the edges.
+    if (coat > 0.0) sum += light * coat * (0.03 + 0.5 * pow(1.0 - max(dot(Ng, V), 0.0), 5.0));
+  #endif
   #ifdef RIM
     sum += uRim * (0.3 + dot(light, vec3(0.6))) * pow(1.0 - max(dot(Ng, V), 0.0), 3.0);
   #endif
@@ -273,7 +386,9 @@ export function createMaterials() {
     uNear: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, -9)) },
     uNearCol: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) },
     uRim: { value: new THREE.Color(0.25, 0.32, 0.4) },
-    uTime: { value: 0 },
+    uTime: { value: 0 }, uNoise: { value: null },
+    uEnv: { value: null }, uEnvPos: { value: new THREE.Vector3() }, uBoxMin: { value: new THREE.Vector3() }, uBoxMax: { value: new THREE.Vector3() }, uEnvLod: { value: 5 },
+    uMirror: { value: null }, uMirrorMat: { value: new THREE.Matrix4() }, uMirrorAt: { value: new THREE.Vector2(0, 0) },
   };
   const make = (defines) => new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, lights: true, vertexColors: !defines.WORLD, defines,
@@ -288,8 +403,8 @@ export function createMaterials() {
     shared, world, things, machine, view,
     setTier(tier) {
       for (const m of all) {
-        for (const [key, on] of [['RELIEF', tier.relief], ['LAMPS', tier.lamps]]) {
-          if (on) m.defines[key] = on === true ? 1 : on; else delete m.defines[key];
+        for (const [key, on] of [['RELIEF', tier.relief], ['LAMPS', tier.lamps], ['ENV', tier.env], ['MIRROR', tier.mirror]]) {
+          if (on) m.defines[key] = key === 'LAMPS' ? on : 1; else delete m.defines[key];
         }
         m.needsUpdate = true;
       }
