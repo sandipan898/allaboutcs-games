@@ -51,16 +51,23 @@ body.won #hud { opacity: 1; } body.won #hud > :not(#radio) { visibility: hidden;
 #toast { position: absolute; top: 24%; left: 50%; transform: translateX(-50%); width: min(86vw, 460px); text-align: center; font-size: 18px; text-shadow: 0 1px 6px #000; opacity: 0; transition: opacity .3s; }
 #toast.on { opacity: 1; } #toast small { display: block; margin-top: 4px; font-size: 14px; color: var(--dim); }
 #use { position: absolute; top: 60%; left: 50%; transform: translateX(-50%); width: 230px; text-align: center; font-size: 15px; text-shadow: 0 1px 4px #000; opacity: 0; }
+body.touch #use.offer { pointer-events: auto; padding: 8px 6px; border: 1.5px solid var(--amber); background: rgba(12, 14, 15, .5); } #use.offer .bar { visibility: hidden; }
 #use.on { opacity: 1; } #use .bar { margin-top: 6px; } #use .bar i { background: var(--amber); }
 #radio { position: absolute; bottom: calc(88px + var(--sb)); left: 50%; transform: translateX(-50%); width: min(88vw, 620px); text-align: center; font-size: 18px; line-height: 1.35; text-shadow: 0 0 4px #000, 0 1px 5px #000; opacity: 0; transition: opacity .2s; }
 #radio.on { opacity: 1; } #radio b { color: var(--amber); font-weight: 600; margin-right: 6px; }
-#radio.station b { color: var(--cyan); } #radio.moth b { color: #b8d99a; }
+#radio.station b { color: var(--cyan); } #radio.moth b { color: #b8d99a; } #radio.crew b { color: #7ff0c0; }
 #health { position: absolute; left: calc(18px + var(--sl)); bottom: calc(18px + var(--sb)); display: flex; align-items: center; gap: 9px; text-shadow: 0 1px 4px #000; }
 #health svg { width: 20px; height: 20px; fill: currentColor; stroke: none; } #health .bar { width: 130px; height: 8px; } #health b { font-size: 20px; min-width: 34px; font-variant-numeric: tabular-nums; }
 #health.low { color: var(--red); } #health.low .bar i { background: var(--red); }
 #ammo { position: absolute; right: calc(18px + var(--sr)); bottom: calc(14px + var(--sb)); text-align: right; text-shadow: 0 1px 4px #000; font-variant-numeric: tabular-nums; }
-#ammo .gun { display: block; font-size: 14px; color: var(--dim); } #ammo b { font-size: 34px; line-height: 1; } #ammo small { font-size: 17px; color: var(--dim); margin-left: 5px; } #ammo em { display: block; font-style: normal; font-size: 14px; color: var(--dim); }
+#ammo b { font-size: 34px; line-height: 1; } #ammo small { font-size: 17px; color: var(--dim); margin-left: 5px; } #ammo em { display: block; font-style: normal; font-size: 14px; color: var(--dim); }
 #ammo.low b { color: var(--red); }
+#slots { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 5px; } #slots i { font-style: normal; font-size: 12px; padding: 2px 7px; border: 1px solid rgba(233, 226, 205, .3); color: var(--dim); background: rgba(0, 0, 0, .35); white-space: nowrap; }
+#slots .on { border-color: var(--amber); color: var(--amber); } #slots .none { opacity: .45; } body.touch #slots i:not(.on) { display: none; }
+#scope { position: absolute; inset: 0; display: none; background: radial-gradient(circle at center, transparent 0 calc(min(42vw, 42vh) - 3px), #000 min(42vw, 42vh)); }
+#scope.on { display: block; }
+#scope::before, #scope::after { content: ""; position: absolute; left: 50%; top: 50%; background: rgba(0, 0, 0, .8); transform: translate(-50%, -50%); }
+#scope::before { width: min(84vw, 84vh); height: 1.5px; } #scope::after { width: 1.5px; height: min(84vw, 84vh); }
 
 #btnPause { position: absolute; top: calc(8px + var(--st)); right: calc(8px + var(--sr)); width: 48px; height: 48px; padding: 13px; opacity: 0; pointer-events: none; }
 body.play #btnPause { opacity: .75; pointer-events: auto; }

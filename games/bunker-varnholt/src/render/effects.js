@@ -165,7 +165,7 @@ export function createEffects(scene, materials) {
   lampGlow.mesh.renderOrder = 5;
   scene.add(lampGlow.mesh);
 
-  const glows = quads(96, { iA: 4, iC: 4 }, new THREE.ShaderMaterial({
+  const glows = quads(128, { iA: 4, iC: 4 }, new THREE.ShaderMaterial({
     uniforms: {}, fragmentShader: GLOW_FRAG, ...BLEND,
     vertexShader: `attribute vec4 iA; attribute vec4 iC; varying vec2 vP; varying vec3 vC; flat varying float vShaft;
       void main() { vP = position.xy; vC = iC.rgb; vShaft = 0.0; vec4 mv = viewMatrix * vec4(iA.xyz, 1.0); mv.xyz -= normalize(mv.xyz) * iC.w; mv.xy += position.xy * iA.w; gl_Position = projectionMatrix * mv; }`,
@@ -175,7 +175,7 @@ export function createEffects(scene, materials) {
   let glowCount = 0;
 
   // --- beams: enemy bolts and the player's tracers
-  const beams = quads(72, { iA: 4, iB: 3, iC: 3 }, new THREE.ShaderMaterial({
+  const beams = quads(180, { iA: 4, iB: 3, iC: 3 }, new THREE.ShaderMaterial({
     uniforms: {}, ...BLEND,
     vertexShader: `attribute vec4 iA; attribute vec3 iB; attribute vec3 iC; varying vec2 vP; varying vec3 vC;
       void main() {
@@ -193,6 +193,7 @@ export function createEffects(scene, materials) {
   scene.add(beams.mesh);
   let beamCount = 0;
   const tracers = [];
+  const zaps = [];
 
   // --- decals and blob shadows
   const decalMat = (frag) => new THREE.ShaderMaterial({
@@ -345,7 +346,7 @@ export function createEffects(scene, materials) {
       decals.attrs.iA.needsUpdate = true;
       parts.attrs.iA.array.fill(-99);
       parts.attrs.iA.needsUpdate = true;
-      tracers.length = 0;
+      tracers.length = zaps.length = 0;
     },
     setTier(t) {
       limit = t.particles;
@@ -400,6 +401,14 @@ export function createEffects(scene, materials) {
       n = Math.ceil(n * Math.min(1, limit / 900));
       for (let i = 0; i < n; i++) emit(x, y, z, rnd(speed), Math.random() * speed, rnd(speed), 0.22 + Math.random() * 0.4, 7, 2.6, 0.6, size * (0.5 + Math.random()), FIRE, -2, 3.4);
     },
+    // A tongue of burning fuel, thrown the way the nozzle points.
+    flame(x, y, z, dx, dy, dz) {
+      const v = 7 + Math.random() * 5;
+      emit(x, y, z, dx * v + rnd(0.9), dy * v + rnd(0.7) + 0.5, dz * v + rnd(0.9), 0.4 + Math.random() * 0.35, 1.9, 0.62, 0.12, 0.14 + Math.random() * 0.18, FIRE, -2.5, 1.1);
+      if (Math.random() < 0.3) emit(x + dx, y + dy, z + dz, dx * v * 0.8, 1, dz * v * 0.8, 0.9, 0.05, 0.05, 0.05, 0.35, SMOKE, 0, 1.2);
+    },
+    // Lightning between two points, redrawn crooked on every frame it lives.
+    zap(a, b, life = 0.09, width = 0.016) { zaps.push({ a, b, t: life, life, width }); },
     steam(x, y, z, vx, vy, vz) { emit(x, y, z, vx + rnd(0.6), vy + rnd(0.5), vz + rnd(0.6), 0.6 + Math.random() * 0.4, 0.5, 0.52, 0.54, 0.4 + Math.random() * 0.3, SMOKE, 0, 1.2); },
     explosion(x, y, z, radius) {
       fx.fire(x, y, z, 34, radius * 0.2, radius * 1.5);
@@ -411,8 +420,8 @@ export function createEffects(scene, materials) {
       for (let i = 0; i < 5; i++) debris('stone', x + rnd(0.5), y + 0.3, z + rnd(0.5), 0.06 + Math.random() * 0.1, 0.05, 0.06 + Math.random() * 0.08, rnd(6), 3 + Math.random() * 4, rnd(6));
     },
     impact(e) {
-      const metal = ['barrel', 'locker', 'shelf', 'generator', 'rail', 'door', 'console', 'relay', 'pod', 'cabinet', 'bench', 'column', 'columnside'].includes(e.on);
-      const wood = e.on === 'crate' || e.on === 'bigcrate' || e.on === 'desk';
+      const metal = ['barrel', 'locker', 'shelf', 'generator', 'rail', 'door', 'console', 'relay', 'pod', 'cabinet', 'bench', 'column', 'columnside', 'boiler', 'cylinders', 'trolley', 'rack', 'bunk', 'medpoint', 'ammopoint'].includes(e.on);
+      const wood = e.on === 'crate' || e.on === 'bigcrate' || e.on === 'desk' || e.on === 'table' || e.on === 'spool';
       if (metal) fx.sparks(e.x, e.y, e.z, e.nx, e.ny, e.nz, 12, 6);
       else {
         fx.sparks(e.x, e.y, e.z, e.nx, e.ny, e.nz, 4, 4);
@@ -430,7 +439,7 @@ export function createEffects(scene, materials) {
       const dx = x - fx0; const dz = z - fz0;
       const l = Math.hypot(dx, dz) || 1;
       const s = kind === 'bigcrate' ? 1.4 : 1;
-      if (kind === 'crate' || kind === 'bigcrate') {
+      if (kind === 'crate' || kind === 'bigcrate' || kind === 'spool') {
         for (let i = 0; i < 12; i++) debris('wood', x + rnd(0.4 * s), y + rnd(0.4 * s), z + rnd(0.4 * s), 0.12 + Math.random() * 0.06, (0.3 + Math.random() * 0.6) * s, 0.03, (dx / l) * 2.5 + rnd(2.4), 1 + Math.random() * 3, (dz / l) * 2.5 + rnd(2.4));
         fx.smoke(x, y, z, 6, 0.4, 0.12, 0.4, 0.8, 1);
         fx.chips(x, y, z, 0, 1, 0, 16, 0.2);
@@ -461,6 +470,26 @@ export function createEffects(scene, materials) {
         if (from < t.len) fx.beam(...p(from / t.len), ...p(to / t.len), 0.013, 7, 4.6, 1.8);
       }
       for (let i = tracers.length - 1; i >= 0; i--) if (tracers[i].d >= tracers[i].len) tracers.splice(i, 1);
+      for (const z of zaps) {
+        const len = Math.hypot(z.b.x - z.a.x, z.b.y - z.a.y, z.b.z - z.a.z);
+        const n = Math.max(3, Math.min(12, Math.ceil(len * 1.4)));
+        const k = z.t / z.life;
+        for (let strand = 0; strand < 2; strand++) {
+          let px = z.a.x; let py = z.a.y; let pz = z.a.z;
+          for (let i = 1; i <= n; i++) {
+            const u = i / n;
+            const j = i === n ? 0 : Math.min(0.22, len * 0.05) * (strand + 0.7);
+            const qx = z.a.x + (z.b.x - z.a.x) * u + rnd(j); const qy = z.a.y + (z.b.y - z.a.y) * u + rnd(j); const qz = z.a.z + (z.b.z - z.a.z) * u + rnd(j);
+            // Beams fade in along their length, so each piece is drawn both ways round.
+            fx.beam(px, py, pz, qx, qy, qz, z.width * (strand ? 0.5 : 1), 1.6 * k, 5 * k, 8 * k);
+            fx.beam(qx, qy, qz, px, py, pz, z.width * (strand ? 0.5 : 1), 1.6 * k, 5 * k, 8 * k);
+            px = qx; py = qy; pz = qz;
+          }
+        }
+        fx.glow(z.b.x, z.b.y, z.b.z, 0.35, 1.2 * k, 4 * k, 7 * k, 0.1);
+        z.t -= dt;
+      }
+      for (let i = zaps.length - 1; i >= 0; i--) if (zaps[i].t <= 0) zaps.splice(i, 1);
       for (const [q, n] of [[glows, glowCount], [beams, beamCount], [blobs, blobCount]]) {
         q.g.instanceCount = n;
         q.mesh.visible = n > 0;

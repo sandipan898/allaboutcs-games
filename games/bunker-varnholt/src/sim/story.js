@@ -60,6 +60,29 @@ export const LINES = {
   ],
 };
 
+// The people of the relief crew, by their id in extras.js. Freeing them is up to
+// the player, so these stand apart from the lines every run must play.
+export const RESCUES = {
+  first: [
+    ['lantern', 'There is nobody down there, Moth. The station is empty. I am very sure.'],
+    ['moth', 'Then who did I just untie?'],
+  ],
+  ines: [['ines', 'You are real. We came to check a signal. It locked the door and asked our names.']],
+  tomas: [['tomas', 'It kept us so it could practise our voices. Take these. I am finding the way out.']],
+  anneli: [['anneli', 'Do not trust anyone kind on the radio. The kind ones are the station.']],
+  piet: [['piet', 'I heard my own voice through the wall last night. I was not speaking.']],
+  oda: [['oda', 'I run this crew. Break the relays, and I will get my people to the door.']],
+  call: {
+    ines: 'Over here! By the wall! Please, cut me loose!',
+    tomas: 'Hey! You there! You breathe, so you are not one of them. Untie me!',
+    anneli: 'Quietly, please. It listens in this room. Can you reach the rope?',
+    piet: 'Is that a person? Say something only a person would say!',
+    oda: 'Soldier! Down here. Get this rope off me.',
+  },
+  careful: ['Hey! I am on your side!', 'Stop! Watch where you shoot!', 'Please! I am not one of them!'],
+  out: (n, all) => (n >= all ? 'And all five of the crew walked out of the front door. You did that.' : `${['Nobody', 'One', 'Two', 'Three', 'Four'][n]} of the missing crew walked out of the front door. Because of you.`),
+};
+
 export const TAPES = [
   { title: 'Tape 1: Sergeant of the watch', text: 'They gave us clockwork sentries so we could sleep at night. Nobody has slept since. They stand by the beds.' },
   { title: 'Tape 2: Generator crew', text: 'We pulled the main switch ourselves. It asked us not to. It asked in my wife\u2019s voice.' },

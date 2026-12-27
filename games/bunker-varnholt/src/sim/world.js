@@ -2,6 +2,7 @@
 // are grid cells with a floor and a ceiling height; everything standing in a room
 // is an axis-aligned box in `obs`.
 import { LEVEL, W, H, OX, ON } from './level.js';
+import { ALL_PROPS } from './extras.js';
 
 export const STEP_UP = 0.46;
 const EPS = 1e-4;
@@ -14,7 +15,7 @@ export const roomAt = (x, z) => (inGrid(x, z) ? LEVEL.room[cellAt(x, z)] : 0);
 
 export function createWorld() {
   const world = { obs: [], cells: new Map(), navBlock: new Uint8Array(W * H), navVersion: 0 };
-  for (const p of LEVEL.props) addObstacle(world, { ...p, alive: true });
+  for (const p of ALL_PROPS) addObstacle(world, { ...p, alive: true });
   for (const d of LEVEL.doors) {
     if (d.kind === 'arch') continue;
     addObstacle(world, { ...d, kind: 'door', alive: true, open: 0, target: 0, base: d.y0 });

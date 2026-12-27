@@ -1,8 +1,9 @@
 // Starts the game, runs the clock, and connects the rules to the picture, the
 // sound and the player.
 import { Vector3 } from 'three';
-import { STEP, DIFFICULTIES, CHECKPOINTS, createMission, carryFrom, step, rankFor } from './sim/mission.js';
+import { STEP, DIFFICULTIES, CHECKPOINTS, WEAPONS, createMission, carryFrom, step, rankFor } from './sim/mission.js';
 import { TAPES } from './sim/story.js';
+import { PEOPLE } from './sim/extras.js';
 import { settings, store, save, persist, track, isTouch } from './settings.js';
 import { TIERS } from './render/tiers.js';
 import { createView } from './render/view.js';
@@ -102,7 +103,7 @@ function fillSettings() {
     ['Quality', 'quality', ['auto', 'low', 'medium', 'high']],
     ['Look sensitivity', 'sens', [0.3, 2.5, 0.05]], ['Invert look', 'invert'],
     ['Auto-fire on touch', 'autoFire'], ['Aim assist', 'assist'],
-    ['Screen shake', 'shake', [0, 1, 0.1]], ['Volume', 'volume', [0, 1, 0.05]], ['Music', 'music', [0, 1, 0.05]],
+    ['Screen shake', 'shake', [0, 1, 0.1]], ['Volume', 'volume', [0, 1, 0.05]], ['Music', 'music', [0, 1, 0.05]], ['Background sound', 'ambience', [0, 1, 0.05]],
     ['Show frame rate', 'stats'],
   ];
   const box = $('settings');
@@ -137,8 +138,8 @@ function apply(key, value) {
 
 function fillHelp() {
   const rows = isTouch
-    ? [['Left thumb', 'Move, push far to run'], ['Right thumb', 'Look'], ['Fire', 'Automatic when aimed, or hold the button'], ['Tap the ammo count', 'Reload'], ['Stand next to things', 'Use them']]
-    : [['Move', 'W A S D'], ['Look and shoot', 'Mouse, left button'], ['Aim', 'Right button'], ['Run', 'Shift'], ['Jump', 'Space'], ['Reload', 'R'], ['Grenade', 'G'], ['Weapons', '1 2 3, wheel or Q'], ['Pause, sound', 'Esc, M'], ['Gamepad', 'Sticks, triggers, A X Y and bumpers'], ['Use things', 'Stand next to them']];
+    ? [['Left thumb', 'Move, push far to run'], ['Right thumb', 'Look'], ['Fire', 'Automatic when aimed, or hold the button'], ['Swap button', 'Change between your two guns'], ['Tap the ammo count', 'Reload'], ['Tap the swap message', 'Take a gun from the floor'], ['Stand next to things', 'Use them, or untie people']]
+    : [['Move', 'W A S D'], ['Look and shoot', 'Mouse, left button'], ['Aim', 'Right button'], ['Run', 'Shift'], ['Jump', 'Space'], ['Reload', 'R'], ['Grenade', 'G'], ['Change gun', 'Q, wheel, 1 or 2'], ['Take a gun from the floor', 'E'], ['Pause, sound', 'Esc, M'], ['Gamepad', 'Sticks, triggers, A X Y and bumpers'], ['Use things, untie people', 'Stand next to them']];
   $('help').innerHTML = rows.map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('');
 }
 
@@ -240,17 +241,27 @@ function handle(e) {
     case 'shot': {
       gun.shot(e.weapon);
       gun.muzzleAt(A);
-      const big = e.weapon === 'shotgun';
+      const { big } = WEAPONS[e.weapon];
+      if (e.weapon === 'arc') {
+        fx.light(0, A.x, A.y, A.z, 9, 0x6fd8ff);
+        fx.glow(A.x, A.y, A.z, 0.1, 0.8, 2.6, 4, 0.02);
+        fx.zap({ x: A.x, y: A.y, z: A.z }, e.rays[0]);
+        view.shake(0.05);
+        rumble(40, 0.2);
+        break;
+      }
       fx.light(0, A.x, A.y, A.z, big ? 14 : 7, 0xffb870);
       fx.glow(A.x, A.y, A.z, big ? 0.13 : 0.08, 3.2, 1.7, 0.6, 0.02);
+      if (big) fx.smoke(A.x, A.y, A.z, 2, 0.08, 0.12, 0.3, 0.2, 0.9);
       e.rays.forEach((q, i) => {
-        if (!big || i % 2 === 0) fx.tracer({ x: A.x, y: A.y, z: A.z }, q);
+        if (e.rays.length === 1 || i % 2 === 0) fx.tracer({ x: A.x, y: A.y, z: A.z }, q);
         physics.ray(p.x, p.y + 1.62, p.z, q.x, q.y, q.z, big ? 0.6 : 1);
       });
       gun.ejectAt(B);
       const c = Math.cos(p.yaw);
       const n = Math.sin(p.yaw);
-      fx.casing(B.x, B.y, B.z, c * (1.4 + Math.random()), 1.6 + Math.random(), -n * (1.4 + Math.random()), big);
+      // A revolver keeps its cases until it is reloaded.
+      if (e.weapon !== 'magnum') fx.casing(B.x, B.y, B.z, c * (1.4 + Math.random()), 1.6 + Math.random(), -n * (1.4 + Math.random()), big);
       view.shake(big ? 0.3 : 0.1);
       if (big) rumble(120, 0.7); else rumble(50, 0.3);
       break;
@@ -261,10 +272,23 @@ function handle(e) {
       if (!e.armour) fx.smoke(e.x, e.y, e.z, 2, 0.12, 0.05, 0.4, 0.2, 0.7);
       hud.hitMark(e.killed ? 'kill' : e.crit ? 'crit' : e.armour ? 'soft' : 'body');
       break;
-    case 'armour': fx.sparks(e.x, e.y, e.z, -e.dx, 0.3, -e.dz, 5, 5); break;
+    case 'armour': fx.sparks(e.x, e.y, e.z, -e.dx, 0.3, -e.dz, e.shield ? 12 : 5, e.shield ? 7 : 5); if (e.shield) hud.hitMark('soft'); break;
+    case 'shieldBreak':
+      fx.sparks(e.x, e.y, e.z, -e.dx, 0.6, -e.dz, 34, 8);
+      for (let i = 0; i < 9; i++) fx.debris('metal', e.x - e.dx * 0.5, e.y + (Math.random() - 0.5), e.z - e.dz * 0.5, 0.12 + Math.random() * 0.25, 0.03, 0.12 + Math.random() * 0.25, (Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5);
+      view.shake(0.25);
+      break;
+    case 'arc': fx.zap({ x: e.fx, y: e.fy, z: e.fz }, { x: e.x, y: e.y, z: e.z }, 0.13, 0.013); fx.sparks(e.x, e.y, e.z, 0, 0.5, 0, 6, 4, 2, 7, 10); break;
+    case 'heal': for (let i = 0; i < 3; i++) fx.sparks(p.x - Math.sin(p.yaw) * 0.7, p.y + 1 + Math.random() * 0.5, p.z - Math.cos(p.yaw) * 0.7, 0, 0.4, 0, 1, 1.2, 0.6, 4, 1.6); break;
+    case 'personHit': fx.smoke(e.x, e.y, e.z, 3, 0.1, 0.16, 0.3, 0.3, 0.6); break;
+    case 'freed': {
+      const gift = { health: 'Bandages', ammo: 'Ammunition', grenades: 'Two grenades' }[e.gift];
+      hud.toast(`${e.name} is free`, `${gift}. ${e.n} of ${e.of} of the crew found.`, 4);
+      break;
+    }
     case 'kill': {
       actors.kill(e, physics);
-      const h = e.kind === 'warden' ? 1.7 : e.kind === 'tick' ? 0.4 : 1.2;
+      const h = { warden: 1.7, tick: 0.4, drone: 0.25 }[e.kind] || 1.2;
       fx.sparks(e.x, e.y + h, e.z, -e.dx * 0.5, 0.8, -e.dz * 0.5, 26, 7);
       fx.smoke(e.x, e.y + h, e.z, 6, 0.3, 0.06, 0.9, 0.4, 1.5);
       for (let i = 0; i < 4; i++) fx.debris('metal', e.x, e.y + h, e.z, 0.04 + Math.random() * 0.07, 0.02, 0.04 + Math.random() * 0.07, e.dx * 2 + (Math.random() - 0.5) * 4, 2 + Math.random() * 2, e.dz * 2 + (Math.random() - 0.5) * 4);
@@ -322,7 +346,7 @@ function handle(e) {
       if (e.kind === 'tape') {
         if (!store.tapes.includes(e.id)) { store.tapes.push(e.id); save('tapes', store.tapes); }
         hud.toast(TAPES[e.id].title, TAPES[e.id].text, 9);
-      } else hud.toast({ health: 'Patched up', ammo: 'Ammunition', grenades: 'Grenades', smg: 'Rasp submachine gun', shotgun: 'Barker shotgun' }[e.kind], '', 1.4);
+      } else hud.toast({ health: 'Patched up', ammo: 'Ammunition', grenades: 'Grenades', smg: 'Rasp submachine gun', shotgun: 'Barker shotgun', pistol: 'Stoat pistol', magnum: 'Magpie revolver', rifle: 'Longbill rifle', lmg: 'Drummer machine gun', arc: 'Halo coil' }[e.kind], { magnum: 'Six slow, heavy shots', rifle: 'Aim to use the telescope. Goes through shields', lmg: 'Eighty rounds. Slows you down', arc: 'Short reach. Jumps between machines' }[e.kind] || '', e.kind in WEAPONS ? 2.6 : 1.4);
       break;
     case 'won': win(); break;
     default: break;
@@ -361,7 +385,7 @@ function win() {
   save('records', store.records);
   store.checkpoint = null;
   save('checkpoint', null);
-  const rows = [['Time', fmt(s.stats.time) + (best && old ? ' (new best)' : '')], ['Machines broken', s.stats.kills], ['Accuracy', `${Math.round(accuracy * 100)}%`], ['Times down', s.stats.deaths], ['Tapes found', `${store.tapes.length} of 4`], ['Difficulty', s.diff.name]];
+  const rows = [['Time', fmt(s.stats.time) + (best && old ? ' (new best)' : '')], ['Machines broken', s.stats.kills], ['Accuracy', `${Math.round(accuracy * 100)}%`], ['Times down', s.stats.deaths], ['Crew freed', `${s.freed.length} of ${PEOPLE.length}`], ['Tapes found', `${store.tapes.length} of 4`], ['Difficulty', s.diff.name]];
   $('result').innerHTML = `<div><span>Rank</span><span class="rank">${rank}</span></div>` + rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
   track('game-over', { ...summary(), cause: 'won', score, rank });
 }
@@ -398,7 +422,7 @@ function frame(now) {
   const p = s.player;
   if (mode === 'play') {
     slow = Math.min(1, slow + dt * 0.5);
-    input.zoom = 0.8;
+    input.zoom = WEAPONS[p.weapon].scope ? 0.58 : 0.8;
     input.turn(s, dt);
     acc += dt * slow;
     while (acc >= STEP && mode === 'play') {
@@ -481,7 +505,7 @@ async function boot() {
   fillSettings();
   fillHelp();
   const t2 = performance.now();
-  hud.onLine((who, text, t) => audio.line(who, text, t));
+  hud.onLine((who, text) => audio.line(who, text), () => audio.talking);
   s = createMission({ difficulty: 'easy', checkpoint: 0 });
   view.begin(s, physics);
   view.fx.beginFrame();
@@ -491,7 +515,9 @@ async function boot() {
   quality.loaded = `load ${((t3 - t0) / 1000).toFixed(1)} s: surface shaders ${(t1 - t0).toFixed(0)}, drawing ${(t2 - t1).toFixed(0)}, scene shaders ${(t3 - t2).toFixed(0)} ms`;
   addEventListener('resize', () => view.resize());
   screen.orientation?.addEventListener?.('change', () => setTimeout(() => view.resize(), 200));
-  document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
+  addEventListener('pagehide', () => audio.line(null)); // a voice can outlive its page
+  view.fx.onCasing = (it) => audio.event({ type: 'casing', x: it.x, y: it.y, z: it.z, big: it.sy > 0.04 }, s);
+  document.addEventListener('visibilitychange', () => { audio.sleep(document.hidden); if (document.hidden && mode === 'play') pause(); });
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); sorry('The graphics driver stopped. Reload the page to carry on from your last checkpoint.'); });
   lastT = performance.now();
   requestAnimationFrame(frame);

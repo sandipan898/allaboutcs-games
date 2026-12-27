@@ -1,15 +1,17 @@
 // Behaviour checks for Bunker Varnholt. An autopilot plays the whole mission
 // through the same inputs a player has, so a level or script change that makes
-// the game unfinishable fails here.
+// the game unfinishable fails here. The guns, people and supply points added in
+// extras.js are checked one rule at a time.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { LEVEL, W, H, LIFT, PHONE, POWER } from '../games/bunker-varnholt/src/sim/level.js';
 import {
-  STEP, CHECKPOINTS, DIFFICULTIES, WEAPONS, createMission, carryFrom, step, spawn, living, aimTarget, rankFor,
+  STEP, CHECKPOINTS, DIFFICULTIES, WEAPONS, ENEMIES, SLOTS, createMission, carryFrom, step, spawn, living, aimTarget, rankFor,
 } from '../games/bunker-varnholt/src/sim/mission.js';
 import { createWorld, flowField, cellAt, raycast, openDoor, removeObstacle } from '../games/bunker-varnholt/src/sim/world.js';
 import { createAutopilot } from '../games/bunker-varnholt/src/sim/autopilot.js';
-import { LINES, OBJECTIVES, TAPES } from '../games/bunker-varnholt/src/sim/story.js';
+import { ALL_PICKUPS, PEOPLE } from '../games/bunker-varnholt/src/sim/extras.js';
+import { LINES, OBJECTIVES, RESCUES, TAPES } from '../games/bunker-varnholt/src/sim/story.js';
 
 let failed = 0;
 function assert(cond, msg) {
@@ -30,6 +32,7 @@ function play({ difficulty = 'normal', seed = 1, checkpoint = 0, pilot = PERSON,
   let carry = carryFrom(s);
   const heard = new Set();
   const stages = [];
+  const met = new Set();
   let deaths = 0;
   while (s.stats.time < limit) {
     step(s, STEP, drive(s, STEP));
@@ -40,6 +43,7 @@ function play({ difficulty = 'normal', seed = 1, checkpoint = 0, pilot = PERSON,
       if (e.type === 'objective') stages.push(e.stage);
       if (e.type === 'checkpoint') carry = carryFrom(s);
     }
+    for (const e of s.enemies) met.add(e.type);
     s.events.length = 0;
     const p = s.player;
     if (![p.x, p.y, p.z, p.hp].every(Number.isFinite)) throw new Error('player position is not a number');
@@ -53,7 +57,7 @@ function play({ difficulty = 'normal', seed = 1, checkpoint = 0, pilot = PERSON,
       drive = createAutopilot(pilot);
     }
   }
-  return { s, heard, stages, deaths };
+  return { s, heard, stages, deaths, met };
 }
 
 // The mission can be finished on every difficulty.
@@ -65,6 +69,7 @@ for (const difficulty of ['easy', 'normal']) {
     if (seed === 1) {
       const missing = Object.keys(LINES).filter((k) => !r.heard.has(k));
       assert(missing.length === 0, `${difficulty}: every story beat plays, missing ${missing.join(', ')}`);
+      assert(Object.keys(ENEMIES).every((k) => r.met.has(k)), `${difficulty}: every kind of machine turns up, met ${[...r.met].join(', ')}`);
       assert(new Set(r.stages).size === Object.keys(OBJECTIVES).length, `${difficulty}: every objective comes up`);
     }
   }
@@ -100,7 +105,8 @@ const reachable = (x, z) => {
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (walk[cellAt(x + dx, z + dz)] !== 65535) return true;
   return false;
 };
-for (const p of LEVEL.pickups) assert(reachable(p.x, p.z), `${p.kind} at ${p.x},${p.n} can be reached`);
+for (const p of [...ALL_PICKUPS, ...PEOPLE, ...world.obs.filter((o) => /point$/.test(o.kind))]) assert(reachable(p.x, p.z), `${p.id || p.kind} at ${p.x},${-p.z} can be reached`);
+for (const kind of Object.keys(WEAPONS)) assert(kind === 'pistol' || ALL_PICKUPS.some((p) => p.kind === kind), `a ${kind} can be found`);
 for (const [name, p] of Object.entries({ generator: POWER, telephone: PHONE, lift: LIFT })) assert(reachable(p.x, p.z), `the ${name} can be reached`);
 assert(LEVEL.pickups.filter((p) => p.kind === 'tape').length === TAPES.length, 'one pickup per tape');
 let holes = 0;
@@ -160,6 +166,61 @@ mag.e.hp = 1e9;
 for (let i = 0; i < 600; i++) step(mag.s, STEP, { ...idle(mag.s), fire: true });
 assert(mag.s.stats.shots > WEAPONS.pistol.mag * 1.5, 'the pistol reloads itself and never runs dry');
 
+// A shield stops bullets until it breaks. A shot from the side goes round it.
+const front = arena('bulwark', 6);
+front.e.yaw = Math.PI; // facing the player
+front.e.state = 'move';
+shoot(front.s, { x: front.e.x, y: front.e.y + 1.1, z: front.e.z });
+assert(front.e.hp === front.e.max && front.e.shield < ENEMIES.bulwark.shield, 'a shield takes the bullet');
+const side = arena('bulwark', 6);
+side.e.yaw = Math.PI / 2;
+side.e.state = 'move';
+shoot(side.s, { x: side.e.x, y: side.e.y + 1.1, z: side.e.z });
+assert(side.e.hp < side.e.max, 'a shot from the side goes round it');
+
+// Two guns at a time: a third is only taken when asked for, and the old one stays on the floor.
+const kit = arena('hushman', 60);
+kit.s.enemies = [];
+Object.assign(kit.s.player, { slots: ['pistol'], weapon: 'pistol' });
+kit.s.pickups = ['smg', 'magnum'].map((kind, i) => ({ kind, x: 2.5, y: -2.65, z: -45, i, taken: false }));
+step(kit.s, STEP, idle(kit.s));
+assert(kit.s.player.slots.length === SLOTS && kit.s.player.weapon === 'smg', 'the second gun goes into the free slot');
+for (let i = 0; i < 60; i++) step(kit.s, STEP, idle(kit.s));
+assert(kit.s.offer?.kind === 'magnum' && !kit.s.player.slots.includes('magnum'), 'a third gun is offered, not forced on you');
+step(kit.s, STEP, { ...idle(kit.s), take: true });
+assert(kit.s.player.slots.join() === 'pistol,magnum' && kit.s.pickups.some((p) => p.kind === 'smg' && !p.taken), 'swapping leaves the old gun on the floor');
+step(kit.s, STEP, { ...idle(kit.s), slot: 0 });
+assert(kit.s.player.weapon === 'pistol', 'the first slot can be picked directly');
+step(kit.s, STEP, { ...idle(kit.s), cycle: 1 });
+assert(kit.s.player.weapon === 'magnum', 'and the other gun is one step away');
+const kept = createMission({ checkpoint: 3, carry: carryFrom(kit.s) });
+assert(kept.player.slots.join() === 'pistol,magnum' && kept.player.weapon === 'magnum', 'both guns survive a restart');
+
+// Standing next to someone sets them free. They stay free after a restart, and leave.
+const help = createMission({ checkpoint: 2 });
+help.enemies = [];
+const tomas = help.people.find((q) => q.id === 'tomas');
+Object.assign(help.player, { x: tomas.x - 1, z: tomas.z, y: tomas.y, grenades: 0 });
+for (let i = 0; i < 2 / STEP; i++) step(help, STEP, idle(help));
+assert(help.freed.includes('tomas') && help.player.grenades === 2, 'a freed person hands over what they have');
+assert(!createMission({ checkpoint: 2, carry: carryFrom(help) }).people.some((q) => q.id === 'tomas'), 'and is not tied up again after a restart');
+Object.assign(help.player, { x: 2.5, z: -84 });
+for (let i = 0; i < 12 / STEP && help.people.includes(tomas); i++) step(help, STEP, idle(help));
+assert(!help.people.includes(tomas), 'and finds the way out');
+
+// Supply points.
+const med = createMission({ checkpoint: 3 });
+const kitBox = med.points.find((q) => q.kind === 'med' && Math.abs(q.z + 96.6) < 1);
+Object.assign(med.player, { x: kitBox.x, z: kitBox.z, hp: 20 });
+for (let i = 0; i < 3 / STEP; i++) step(med, STEP, idle(med));
+assert(med.player.hp > 80, `a first aid point heals, health ${med.player.hp}`);
+const lockerRun = createMission({ checkpoint: 4 });
+const locker = lockerRun.points.filter((q) => q.kind === 'ammo').sort((p, q) => Math.abs(p.z + 119) - Math.abs(q.z + 119))[0];
+Object.assign(lockerRun.player, { x: locker.x, z: locker.z });
+lockerRun.player.res.smg = 0;
+for (let i = 0; i < 1 / STEP; i++) step(lockerRun, STEP, idle(lockerRun));
+assert(lockerRun.player.res.smg > 0, 'an ammunition locker fills your guns');
+
 const chain = createWorld();
 const barrels = chain.obs.filter((o) => o.kind === 'barrel');
 const pair = barrels.find((o) => barrels.some((q) => q !== o && Math.hypot(q.x - o.x, q.z - o.z) < 1.2));
@@ -180,6 +241,10 @@ assert(quick.score > slow.score && 'SABC'.indexOf(quick.rank) < 'SABC'.indexOf(s
 
 // Subtitles have to fit a phone.
 for (const [key, lines] of Object.entries(LINES)) for (const [, text] of lines) assert(text.length <= 100, `"${key}" has a line of ${text.length} characters`);
+
+const said = [...Object.values(RESCUES.call), ...RESCUES.careful, ...PEOPLE.flatMap((p) => RESCUES[p.id].map(([, text]) => text)), ...RESCUES.first.map(([, text]) => text), ...[1, 2, 3, 4, 5].map((n) => RESCUES.out(n, PEOPLE.length))];
+for (const text of said) assert(text.length <= 100, `a rescue line has ${text.length} characters: ${text}`);
+assert(PEOPLE.every((p) => RESCUES.call[p.id]), 'everyone who is tied up calls for help');
 
 // The baked light must belong to this level. Windows checkouts may use CRLF, so hash without it.
 const stamp = new URL('../games/bunker-varnholt/src/lightmap.json', import.meta.url);

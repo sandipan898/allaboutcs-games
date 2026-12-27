@@ -1,10 +1,11 @@
 // The rules of the game: player, weapons, machines and the mission script.
 // Fixed 60 Hz steps and no browser code, so Node can play the whole mission.
-import { LEVEL, PROPS, START, POWER, PHONE, LIFT } from './level.js';
+import { LEVEL, START, POWER, PHONE, LIFT } from './level.js';
+import { KINDS, ALL_PROPS, ALL_PICKUPS, PEOPLE } from './extras.js';
 import {
   createWorld, addObstacle, removeObstacle, openDoor as unlock, stepDoors, raycast, canSee, groundUnder, moveBody, flowField, flowDir, roomAt, cellAt,
 } from './world.js';
-import { LINES, OBJECTIVES } from './story.js';
+import { LINES, OBJECTIVES, RESCUES } from './story.js';
 
 export const STEP = 1 / 60;
 export const EYE = 1.62;
@@ -15,16 +16,32 @@ export const DIFFICULTIES = {
   hard: { id: 'hard', name: 'Ghost', damage: 1.25, tokens: 3, regen: 50, boss: 1900, count: 270, escape: 38, aimTime: 0.5, enemyHp: 1.15 },
 };
 
+// `pack` is what one box of ammunition holds for that gun.
 export const WEAPONS = {
   pistol: { name: 'Stoat 9', slot: 1, dmg: 26, rate: 0.2, mag: 12, reserve: Infinity, reload: 1.05, spread: 0.008, kick: 0.022, pellets: 1, zoom: 0.78 },
-  smg: { name: 'Rasp', slot: 2, dmg: 15, rate: 0.085, mag: 32, reserve: 192, reload: 1.6, spread: 0.02, kick: 0.011, pellets: 1, zoom: 0.8 },
-  shotgun: { name: 'Barker', slot: 3, dmg: 13, rate: 0.72, mag: 6, reserve: 36, reload: 1.9, spread: 0.062, kick: 0.07, pellets: 8, zoom: 0.86, falloff: 9 },
+  smg: { name: 'Rasp', slot: 2, dmg: 15, rate: 0.085, mag: 32, reserve: 192, pack: 64, reload: 1.6, spread: 0.02, kick: 0.011, pellets: 1, zoom: 0.8 },
+  shotgun: { name: 'Barker', slot: 3, dmg: 13, rate: 0.72, mag: 6, reserve: 36, pack: 8, reload: 1.9, spread: 0.062, kick: 0.07, pellets: 8, zoom: 0.86, falloff: 9, big: true },
+  magnum: { name: 'Magpie', slot: 4, dmg: 72, rate: 0.42, mag: 6, reserve: 42, pack: 12, reload: 2, spread: 0.006, kick: 0.06, pellets: 1, zoom: 0.72, big: true },
+  rifle: { name: 'Longbill', slot: 5, dmg: 135, rate: 1.05, mag: 5, reserve: 30, pack: 10, reload: 2.3, spread: 0.022, still: 0.94, kick: 0.085, pellets: 1, zoom: 0.32, pierce: 2, scope: true, big: true },
+  lmg: { name: 'Drummer', slot: 6, dmg: 19, rate: 0.078, mag: 80, reserve: 240, pack: 70, reload: 3.2, spread: 0.03, kick: 0.012, pellets: 1, zoom: 0.84, heavy: 0.84 },
+  arc: { name: 'Halo coil', slot: 7, dmg: 21, rate: 0.15, mag: 40, reserve: 160, pack: 50, reload: 1.8, spread: 0.008, kick: 0.006, pellets: 1, zoom: 0.84, chain: 2, reach: 24 },
 };
-export const WEAPON_ORDER = ['pistol', 'smg', 'shotgun'];
+export const isGun = (kind) => kind in WEAPONS;
+// You carry two guns. The pistol is also the spare: it comes out when both run dry.
+export const SLOTS = 2;
+export const carries = (p, kind) => p.slots.includes(kind);
 
 export const ENEMIES = {
   hushman: { hp: 78, speed: 2.3, r: 0.34, h: 1.85, head: 1.68, headR: 0.2, range: 22, near: 7.5 },
   tick: { hp: 28, speed: 5, r: 0.32, h: 0.75, head: 0.45, headR: 0.24, range: 1.9, near: 0 },
+  // Walks behind a riot shield. Only open while it shoots, or from the side.
+  bulwark: { hp: 120, speed: 1.6, r: 0.42, h: 1.9, head: 1.7, headR: 0.2, range: 15, near: 5.5, turn: 1.9, shield: 150, aim: 1.2, burst: 4, dmg: 7 },
+  // Stands far off behind a red beam, then fires one hard shot.
+  marksman: { hp: 60, speed: 2, r: 0.34, h: 1.95, head: 1.76, headR: 0.2, range: 44, near: 40 },
+  // Comes close with a flame. The tank on its back goes up when hit.
+  stoker: { hp: 125, speed: 2.35, r: 0.4, h: 1.9, head: 1.68, headR: 0.2, range: 5, near: 3.4 },
+  // Flies over cover on two rotors.
+  drone: { hp: 34, speed: 3.6, r: 0.3, h: 0.5, head: 0.25, headR: 0.3, range: 19, near: 8.5, fly: 2, aim: 0.8, burst: 2, dmg: 6 },
   warden: { hp: 1, speed: 1.5, r: 0.62, h: 2.9, head: 2.62, headR: 0.26, range: 26, near: 8 },
 };
 
@@ -62,14 +79,23 @@ export function createMission({ difficulty = 'normal', checkpoint = 0, seed = 1,
     world: createWorld(),
     player: {
       x: cp.x, y: 0, z: cp.z, vy: 0, r: 0.34, h: 1.75, yaw: cp.yaw, pitch: 0, hp: 100, grounded: true,
-      ads: 0, weapon: 'pistol', owned: { pistol: true }, mag: { pistol: 12 }, res: { pistol: Infinity },
+      ads: 0, weapon: 'pistol', slots: ['pistol'], mag: { pistol: 12 }, res: { pistol: Infinity },
       grenades: 1, cool: 0, reload: 0, kick: 0, sinceHurt: 99, walk: 0, speed: 0, swap: 0, throwCool: 0,
     },
     enemies: [],
     shots: [],
     nades: [],
     pending: [],
-    pickups: LEVEL.pickups.map((p) => ({ ...p, taken: false })),
+    pickups: ALL_PICKUPS.map((p) => ({ ...p, taken: false })),
+    people: PEOPLE.filter((p) => !carry?.freed?.includes(p.id)).map((p) => ({ ...p, state: 'bound', t: 0, held: 0, r: 0.3, h: 1.7, vy: 0, walk: 0, speed: 0, scared: 0 })),
+    freed: carry?.freed?.slice() || [],
+    points: ALL_PROPS.filter((p) => p.kind === 'medpoint' || p.kind === 'ammopoint').map((p) => {
+      const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][p.face];
+      const med = p.kind === 'medpoint';
+      return { kind: med ? 'med' : 'ammo', x: p.x + fx * 0.65, y: p.y, z: p.z + fz * 0.65, lx: p.x + fx * 0.28, lz: p.z + fz * 0.28, left: med ? 120 : 3, full: med ? 120 : 3, held: 0, hum: 0 };
+    }),
+    offer: null, // a gun on the floor that would replace the one in hand
+    act: null, // what standing here is doing, for the display
     slabs: LEVEL.slabs.map((p) => ({ ...p, state: 'up', t: 0, ob: null })),
     steam: LEVEL.steam.map((p, i) => ({ ...p, on: false, t: i * 1.3 })),
     power: 0,
@@ -84,7 +110,7 @@ export function createMission({ difficulty = 'normal', checkpoint = 0, seed = 1,
     events: [],
     objective: null,
     marker: null,
-    stats: { time: 0, shots: 0, hits: 0, kills: 0, heads: 0, deaths: 0, damage: 0 },
+    stats: { time: 0, shots: 0, hits: 0, kills: 0, heads: 0, deaths: 0, damage: 0, freed: 0, harmed: 0 },
     tapes: [],
     flags: {},
     nextId: 1,
@@ -97,21 +123,21 @@ export function createMission({ difficulty = 'normal', checkpoint = 0, seed = 1,
     Object.assign(s.stats, carry.stats);
     s.tapes = carry.tapes.slice();
     const p = s.player;
-    p.owned = { ...carry.owned };
+    // Saves from before the two-gun rule list everything you had picked up.
+    p.slots = (carry.slots || Object.keys(carry.owned)).filter(isGun).slice(-SLOTS);
     p.mag = { ...carry.mag };
     p.res = { ...carry.res, pistol: Infinity };
     p.grenades = carry.grenades;
-    p.weapon = carry.weapon;
+    p.weapon = carries(p, carry.weapon) ? carry.weapon : p.slots.at(-1);
   } else if (checkpoint > 0) {
     // Continued from an older save: hand out what the mission would have by now.
     const p = s.player;
-    p.owned.smg = true; p.mag.smg = 32; p.res.smg = 128; p.weapon = 'smg'; p.grenades = 2;
-    if (checkpoint > 2) { p.owned.shotgun = true; p.mag.shotgun = 6; p.res.shotgun = 18; }
+    p.slots.push('smg'); p.mag.smg = 32; p.res.smg = 128; p.weapon = 'smg'; p.grenades = 2;
+    if (checkpoint > 2) { p.slots = ['smg', 'shotgun']; p.mag.shotgun = 6; p.res.shotgun = 18; }
   }
   for (const p of s.pickups) if (p.kind === 'tape' && s.tapes.includes(p.id)) p.taken = true;
   // Never restart a fight empty-handed.
-  if (s.player.owned.smg) s.player.res.smg = Math.max(s.player.res.smg, 96);
-  if (s.player.owned.shotgun) s.player.res.shotgun = Math.max(s.player.res.shotgun, 12);
+  for (const k of s.player.slots) if (k !== 'pistol') s.player.res[k] = Math.max(s.player.res[k] || 0, Math.round(WEAPONS[k].reserve * 0.5));
   if (checkpoint > 0) s.player.grenades = Math.max(1, s.player.grenades);
 
   const door = (id) => { const o = s.world.obs.find((q) => q.kind === 'door' && q.id === id); unlock(s.world, o); };
@@ -133,7 +159,7 @@ export function createMission({ difficulty = 'normal', checkpoint = 0, seed = 1,
 export function carryFrom(s) {
   const p = s.player;
   return {
-    stats: { ...s.stats }, tapes: s.tapes.slice(), owned: { ...p.owned }, mag: { ...p.mag },
+    stats: { ...s.stats }, tapes: s.tapes.slice(), freed: s.freed.slice(), slots: p.slots.slice(), mag: { ...p.mag },
     res: { ...p.res, pistol: 0 }, grenades: p.grenades, weapon: p.weapon,
   };
 }
@@ -158,12 +184,13 @@ export function spawn(s, type, x, n, mode = 'drop') {
   const e = {
     id: s.nextId++, type, x, z, y: 0, vy: 0, r: def.r, h: def.h, yaw: 0, state: mode === 'drop' ? 'drop' : mode, t: 0,
     hp: type === 'warden' ? s.diff.boss : def.hp * s.diff.enemyHp, max: 1, cool: 0.6 + rng(s) * 1.2, los: false, losT: rng(s) * 0.15,
-    burst: 0, strafe: 0, strafeT: 0, walk: rng(s) * 6, speed: 0, first: true, glow: 0, stagger: 0, slow: 0, open: 0, attacks: 0, lastHit: -9,
+    burst: 0, strafe: 0, strafeT: 0, walk: rng(s) * 6, speed: 0, first: true, shield: def.shield || 0, glow: 0, stagger: 0, slow: 0, open: 0, attacks: 0, lastHit: -9,
   };
   e.max = e.hp;
   e.y = groundUnder(s.world, x, z, 20, 0.2);
   if (!Number.isFinite(e.y)) throw new Error(`enemy spawned inside a wall at ${x},${n}`);
   e.yaw = Math.atan2(-(s.player.x - x), -(s.player.z - z));
+  if (def.fly) { e.y += def.fly; e.state = 'move'; mode = 'move'; }
   if (mode === 'drop') {
     e.floor = e.y;
     e.y = Math.max(e.y + 2.4, LEVEL.ceil[cellAt(x, z)] - 0.3);
@@ -206,7 +233,17 @@ function walk(s, e, dirX, dirZ, speed, dt) {
     if (d < min && d > 1e-4) moveBody(s.world, e, (dx / d) * (min - d) * 0.4, (dz / d) * (min - d) * 0.4);
   }
   e.speed = Math.hypot(e.x - ox, e.z - oz) / dt;
+  const stride = e.type === 'warden' ? 1.5 : e.type === 'tick' ? 0.7 : 0.92;
+  const before = Math.floor(e.walk / stride);
   e.walk += e.speed * dt;
+  if (Math.floor(e.walk / stride) !== before && !ENEMIES[e.type].fly && NEAR(e, s.player, 16)) emit(s, 'enemyStep', { x: e.x, y: e.y, z: e.z, kind: e.type });
+}
+
+// Flying machines hold their height above whatever floor is below, under the ceiling.
+function hover(s, e, dt) {
+  const i = cellAt(e.x, e.z);
+  const want = Math.min(LEVEL.floor[i] + ENEMIES[e.type].fly + Math.sin(s.t * 1.9 + e.id) * 0.12, LEVEL.ceil[i] - 0.75);
+  e.y += (want - e.y) * Math.min(1, dt * 5);
 }
 
 function fall(s, e, dt) {
@@ -224,15 +261,18 @@ function fall(s, e, dt) {
 function chase(s, e, speed, dt) {
   const dir = flowDir(s.flow, s.world, e.x, e.z);
   if (!dir) return false;
-  faceTo(e, e.x + dir.x, e.z + dir.z, 7, dt);
+  // A shield is no use pointed down the corridor: keep it toward the player.
+  if (e.shield > 0 && e.los) faceTo(e, s.player.x, s.player.z, ENEMIES[e.type].turn, dt);
+  else faceTo(e, e.x + dir.x, e.z + dir.z, ENEMIES[e.type].turn || 7, dt);
   walk(s, e, dir.x, dir.z, speed, dt);
   return true;
 }
 
 const muzzleOf = (e) => {
+  if (e.type === 'drone') return { x: e.x - Math.sin(e.yaw) * 0.35, y: e.y + 0.08, z: e.z - Math.cos(e.yaw) * 0.35 };
   const fx = -Math.sin(e.yaw);
   const fz = -Math.cos(e.yaw);
-  const k = e.type === 'warden' ? 1.15 : 0.75;
+  const k = e.type === 'warden' ? 1.15 : e.type === 'marksman' ? 1.1 : 0.75;
   const side = e.type === 'warden' ? 0.55 : 0.18;
   return { x: e.x + fx * k - fz * side, y: e.y + (e.type === 'warden' ? 1.7 : 1.38), z: e.z + fz * k + fx * side };
 };
@@ -251,8 +291,8 @@ function shootAt(s, e, error, dmg, speed) {
   ty = ty / d + spread(s) * error * 0.6;
   tz = tz / d + spread(s) * error;
   const l = Math.hypot(tx, ty, tz);
-  s.shots.push({ id: s.nextId++, x: m.x, y: m.y, z: m.z, vx: (tx / l) * speed, vy: (ty / l) * speed, vz: (tz / l) * speed, dmg, life: 2.2, heavy: e.type === 'warden' });
-  emit(s, 'enemyShot', { x: m.x, y: m.y, z: m.z, heavy: e.type === 'warden', id: e.id });
+  s.shots.push({ id: s.nextId++, x: m.x, y: m.y, z: m.z, vx: (tx / l) * speed, vy: (ty / l) * speed, vz: (tz / l) * speed, dmg, life: 2.2, heavy: e.type === 'warden' || e.type === 'marksman' });
+  emit(s, 'enemyShot', { x: m.x, y: m.y, z: m.z, heavy: e.type === 'warden', kind: e.type, id: e.id });
 }
 
 function stepEnemy(s, e, dt) {
@@ -272,7 +312,7 @@ function stepEnemy(s, e, dt) {
     }
     return;
   }
-  fall(s, e, dt);
+  if (def.fly) hover(s, e, dt); else fall(s, e, dt);
   const dx = p.x - e.x;
   const dz = p.z - e.z;
   const dist = Math.hypot(dx, dz);
@@ -294,13 +334,20 @@ function stepEnemy(s, e, dt) {
   }
   if (e.type === 'tick') stepTick(s, e, def, dist, dx, dz, dt);
   else if (e.type === 'warden') stepWarden(s, e, def, dist, dt);
+  else if (e.type === 'marksman') stepMarksman(s, e, def, dist, dx, dz, dt);
+  else if (e.type === 'stoker') stepStoker(s, e, def, dist, dt);
   else stepHushman(s, e, def, dist, dx, dz, dt);
 }
 
+// The sentries, and the machines that fight like them: bulwarks and drones.
 function stepHushman(s, e, def, dist, dx, dz, dt) {
   const p = s.player;
+  const aimTime = s.diff.aimTime * (def.aim || 1);
+  const burst = def.burst || 3;
+  const turn = def.turn || 6;
   if (e.state === 'move') {
-    const aiming = s.enemies.reduce((n, o) => n + (o.hp > 0 && (o.state === 'aim' || o.state === 'fire') ? 1 : 0), 0);
+    // Marksmen and stokers keep their own time, so they never hold up the rest.
+    const aiming = s.enemies.reduce((n, o) => n + (o.hp > 0 && o.type !== 'marksman' && o.type !== 'stoker' && (o.state === 'aim' || o.state === 'fire') ? 1 : 0), 0);
     if (e.los && dist < def.range && e.cool <= 0 && aiming < s.diff.tokens) {
       e.state = 'aim'; e.t = 0;
       emit(s, 'aim', { id: e.id, x: e.x, y: e.y + 1.5, z: e.z });
@@ -309,24 +356,84 @@ function stepHushman(s, e, def, dist, dx, dz, dt) {
     if (e.los && dist < def.near) {
       e.strafeT -= dt;
       if (e.strafeT <= 0) { e.strafeT = 0.7 + rng(s) * 1.1; e.strafe = rng(s) < 0.2 ? 0 : rng(s) < 0.5 ? -1 : 1; }
-      faceTo(e, p.x, p.z, 6, dt);
+      faceTo(e, p.x, p.z, turn, dt);
       const back = dist < 3.2 ? -0.8 : 0;
       walk(s, e, (-dz / dist) * e.strafe + (dx / dist) * back, (dx / dist) * e.strafe + (dz / dist) * back, def.speed * 0.6, dt);
     } else if (!chase(s, e, def.speed, dt)) {
-      faceTo(e, p.x, p.z, 6, dt);
+      faceTo(e, p.x, p.z, turn, dt);
     }
     e.glow = Math.max(0, e.glow - dt * 4);
   } else if (e.state === 'aim') {
-    faceTo(e, p.x, p.z, 5, dt);
-    e.glow = Math.min(1, e.t / s.diff.aimTime);
-    if (e.t >= s.diff.aimTime) { e.state = 'fire'; e.t = 0; e.burst = 3; }
+    faceTo(e, p.x, p.z, Math.min(5, turn), dt);
+    e.glow = Math.min(1, e.t / aimTime);
+    if (e.t >= aimTime) { e.state = 'fire'; e.t = 0; e.burst = burst; }
   } else if (e.state === 'fire') {
     faceTo(e, p.x, p.z, 2.2, dt);
-    if (e.burst > 0 && e.t > (3 - e.burst) * 0.14) {
+    if (e.burst > 0 && e.t > (burst - e.burst) * 0.14) {
       e.burst--;
-      shootAt(s, e, 0.05 + p.speed * 0.008, 9 * s.diff.damage, 25);
+      shootAt(s, e, 0.05 + p.speed * 0.008, (def.dmg || 9) * s.diff.damage, 25);
     }
     if (e.t > 0.6) { e.state = 'move'; e.t = 0; e.glow = 0; e.cool = 1 + rng(s) * 1.4; }
+  }
+}
+
+function stepMarksman(s, e, def, dist, dx, dz, dt) {
+  const p = s.player;
+  const aimTime = 1.1 + s.diff.aimTime;
+  if (e.state === 'move') {
+    e.glow = Math.max(0, e.glow - dt * 3);
+    if (e.los && e.cool <= 0 && dist < def.range) {
+      e.state = 'aim'; e.t = 0;
+      emit(s, 'aim', { id: e.id, x: e.x, y: e.y + 1.6, z: e.z, kind: e.type });
+      return;
+    }
+    if (!e.los) { chase(s, e, def.speed, dt); return; }
+    faceTo(e, p.x, p.z, 5, dt);
+    // Backs away from anyone who gets close, and otherwise holds its ground.
+    if (dist < 8) walk(s, e, -dx / dist, -dz / dist, def.speed * 0.8, dt);
+  } else if (e.state === 'aim') {
+    // The beam stops following just before the shot: that is the moment to move.
+    if (e.t < aimTime - 0.32) {
+      faceTo(e, p.x, p.z, 4, dt);
+      e.lock = { x: p.x, y: p.y + 1.2, z: p.z };
+      if (!e.los && e.t > 0.5) { e.state = 'move'; e.t = 0; e.cool = 0.6; return; }
+    } else if (!e.locked) { e.locked = true; emit(s, 'lock', { x: e.x, y: e.y + 1.6, z: e.z }); }
+    e.glow = Math.min(1, e.t / aimTime);
+    if (e.t >= aimTime) {
+      const m = muzzleOf(e);
+      const l = Math.hypot(e.lock.x - m.x, e.lock.y - m.y, e.lock.z - m.z) || 1;
+      const v = 62;
+      s.shots.push({ id: s.nextId++, x: m.x, y: m.y, z: m.z, vx: ((e.lock.x - m.x) / l) * v, vy: ((e.lock.y - m.y) / l) * v, vz: ((e.lock.z - m.z) / l) * v, dmg: 30 * s.diff.damage, life: 1.6, heavy: true });
+      emit(s, 'enemyShot', { x: m.x, y: m.y, z: m.z, kind: e.type, id: e.id });
+      e.state = 'fire'; e.t = 0; e.locked = false;
+    }
+  } else if (e.state === 'fire') {
+    if (e.t > 0.5) { e.state = 'move'; e.t = 0; e.glow = 0; e.lock = null; e.cool = 1.6 + rng(s) * 1.4; }
+  }
+}
+
+function stepStoker(s, e, def, dist, dt) {
+  const p = s.player;
+  if (e.state === 'move') {
+    e.glow = Math.max(0, e.glow - dt * 3);
+    if (e.los && e.cool <= 0 && dist < def.range) { e.state = 'aim'; e.t = 0; emit(s, 'aim', { id: e.id, x: e.x, y: e.y + 1.4, z: e.z, kind: e.type }); return; }
+    if (!(e.los && dist < def.near) && chase(s, e, def.speed, dt)) return;
+    faceTo(e, p.x, p.z, 4, dt);
+  } else if (e.state === 'aim') {
+    faceTo(e, p.x, p.z, 3, dt);
+    e.glow = Math.min(1, e.t / 0.6);
+    if (e.t > 0.6) { e.state = 'fire'; e.t = 0; e.burn = 0; emit(s, 'flame', { id: e.id, x: e.x, y: e.y + 1.2, z: e.z }); }
+  } else if (e.state === 'fire') {
+    // Slow to turn while it burns, so stepping round it works.
+    faceTo(e, p.x, p.z, 1.3, dt);
+    walk(s, e, -Math.sin(e.yaw), -Math.cos(e.yaw), 0.9, dt);
+    e.burn -= dt;
+    if (e.burn <= 0) {
+      e.burn = 0.2;
+      const off = Math.atan2(-(p.x - e.x), -(p.z - e.z)) - e.yaw;
+      if (dist < 6.2 && e.los && Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.36 && Math.abs(p.y - e.y) < 1.6) hurtPlayer(s, 6 * s.diff.damage, e.x, e.z);
+    }
+    if (e.t > 1.5) { e.state = 'move'; e.t = 0; e.cool = 1.5 + rng(s); }
   }
 }
 
@@ -418,6 +525,17 @@ function hurtEnemy(s, e, dmg, info) {
     wake(s, e);
   }
   let part = info.part;
+  if (part === 'shield') {
+    e.shield -= dmg;
+    emit(s, 'armour', { ...info, shield: true });
+    if (e.shield <= 0) {
+      e.state = 'flinch'; e.t = 0; e.flinchPart = 'body'; e.stagger = 0; e.cool = Math.max(e.cool, 0.9);
+      emit(s, 'shieldBreak', { id: e.id, x: e.x, y: e.y + 1, z: e.z, dx: info.dx, dz: info.dz });
+    }
+    return;
+  }
+  if (part === 'blast' && e.shield > 0) e.shield = 0.001;
+  if (part === 'tank') dmg *= 3;
   if (e.type === 'warden') {
     if (part === 'core') dmg *= 1.6;
     else if (part === 'blast') dmg *= 0.9;
@@ -427,7 +545,7 @@ function hurtEnemy(s, e, dmg, info) {
   e.hp -= dmg;
   e.lastHit = s.t;
   const armour = e.type === 'warden' && part !== 'core' && part !== 'blast';
-  const crit = part === 'head' || part === 'core';
+  const crit = part === 'head' || part === 'core' || part === 'tank';
   const killed = e.hp <= 0;
   emit(s, 'hit', { ...info, id: e.id, dmg, crit: crit && !armour, killed, armour, kind: e.type });
   if (killed) {
@@ -437,6 +555,7 @@ function hurtEnemy(s, e, dmg, info) {
     s.stats.kills++;
     if (part === 'head') s.stats.heads++;
     emit(s, 'kill', { id: e.id, kind: e.type, x: e.x, y: e.y, z: e.z, yaw: e.yaw, part, dx: info.dx, dy: info.dy, dz: info.dz, force: info.force || 1, hy: info.y - e.y });
+    if (e.type === 'stoker') s.pending.push({ at: s.t + 0.22, boom: { x: e.x, y: e.y + 0.9, z: e.z } });
     drop(s, e);
     return;
   }
@@ -449,7 +568,7 @@ function hurtEnemy(s, e, dmg, info) {
     return;
   }
   e.stagger += dmg;
-  if (e.type === 'tick' || part === 'head' || part === 'blast' || e.stagger > 24) {
+  if (e.type === 'tick' || e.type === 'drone' || part === 'head' || part === 'blast' || e.stagger > 24) {
     if (e.state !== 'drop' && e.state !== 'wake') { e.state = 'flinch'; e.t = 0; e.flinchPart = part; e.stagger = 0; e.cool = Math.max(e.cool, 0.5); }
   }
 }
@@ -457,13 +576,14 @@ function hurtEnemy(s, e, dmg, info) {
 function drop(s, e) {
   if (e.type === 'warden') return;
   const p = s.player;
-  const low = p.owned.smg && p.res.smg < 48;
+  const guns = p.slots.filter((k) => k !== 'pistol');
+  const low = guns.length && guns.every((k) => p.res[k] < WEAPONS[k].reserve * 0.3);
   let kind = null;
   const roll = rng(s);
   if (p.hp < 45 && roll < 0.4) kind = 'health';
-  else if (p.owned.smg && (low ? roll < 0.7 : roll < 0.28)) kind = 'ammo';
+  else if (guns.length && (low ? roll < 0.7 : roll < 0.28)) kind = 'ammo';
   else if (roll > 0.93) kind = 'grenades';
-  if (kind) s.pickups.push({ kind, x: e.x, z: e.z, y: e.y + 0.35, i: s.pickups.length, taken: false, dropped: true });
+  if (kind) s.pickups.push({ kind, x: e.x, z: e.z, y: groundUnder(s.world, e.x, e.z, e.y + 0.1, 0.1) + 0.35, i: s.pickups.length, taken: false, dropped: true });
 }
 
 function hurtPlayer(s, dmg, x, z) {
@@ -499,7 +619,7 @@ function hurtProp(s, o, dmg, x, z) {
   if (o.relay && s.stage !== 'relays') return;
   o.dmg = (o.dmg || 0) + dmg;
   if (o.dmg < o.hp) { if (o.relay) emit(s, 'relayHit', { index: o.index, left: 1 - o.dmg / o.hp }); return; }
-  if (PROPS[o.kind]?.blast) {
+  if (KINDS[o.kind]?.blast) {
     if (!o.lit) { o.lit = true; s.pending.push({ at: s.t + 0.12 + rng(s) * 0.1, o }); }
     return;
   }
@@ -544,6 +664,7 @@ function points(e) {
   const d = ENEMIES[e.type];
   if (e.type === 'warden') return [{ part: 'core', x: e.x - Math.sin(e.yaw) * 0.42, y: e.y + 1.78, z: e.z - Math.cos(e.yaw) * 0.42 }];
   if (e.type === 'tick') return [{ part: 'head', x: e.x, y: e.y + 0.42, z: e.z }];
+  if (e.type === 'drone') return [{ part: 'body', x: e.x, y: e.y + 0.25, z: e.z }];
   return [{ part: 'body', x: e.x, y: e.y + 1.18, z: e.z }, { part: 'head', x: e.x, y: e.y + d.head, z: e.z }];
 }
 
@@ -579,6 +700,8 @@ export function aimTarget(s, cone, yaw = s.player.yaw, pitch = s.player.pitch, m
   return best;
 }
 
+const shieldUp = (e) => e.shield > 0 && !['aim', 'fire', 'flinch', 'dormant'].includes(e.state);
+
 function rayEnemy(e, ox, oy, oz, dx, dy, dz, max) {
   const d = ENEMIES[e.type];
   let best = null;
@@ -608,6 +731,8 @@ function rayEnemy(e, ox, oy, oz, dx, dy, dz, max) {
   };
   if (e.type === 'tick') {
     sphere(e.x, e.y + 0.4, e.z, 0.42, 'body');
+  } else if (e.type === 'drone') {
+    sphere(e.x, e.y + 0.25, e.z, 0.4, 'body');
   } else if (e.type === 'warden') {
     tube(0, 0.95, 0.5, 'leg');
     tube(0.95, 2.4, 0.66, 'body');
@@ -624,6 +749,11 @@ function rayEnemy(e, ox, oy, oz, dx, dy, dz, max) {
     sphere(e.x, e.y + d.head, e.z, d.headR, 'head');
     tube(0.82, 1.52, 0.31, 'body');
     tube(0, 0.82, 0.25, 'leg');
+    if (e.type === 'stoker') sphere(e.x + Math.sin(e.yaw) * 0.3, e.y + 1.22, e.z + Math.cos(e.yaw) * 0.3, 0.21, 'tank');
+    if (best && shieldUp(e) && -(dx * -Math.sin(e.yaw) + dz * -Math.cos(e.yaw)) > 0.4 * Math.hypot(dx, dz)) {
+      const y = oy + dy * best.t - e.y;
+      if (y > 0.22 && y < 1.66) best = { t: Math.max(0.01, best.t - 0.25), part: 'shield' };
+    }
   }
   return best;
 }
@@ -634,7 +764,7 @@ function fire(s, input) {
   p.mag[p.weapon]--;
   p.cool = w.rate;
   s.stats.shots++;
-  const loose = w.spread * (1 - 0.65 * p.ads) * (1 + p.speed * 0.12) * (p.grounded ? 1 : 1.8);
+  const loose = w.spread * (1 - (w.still || 0.65) * p.ads) * (1 + p.speed * 0.12) * (p.grounded ? 1 : 1.8);
   const ey = p.y + EYE;
   let yaw = p.yaw;
   let pitch = p.pitch + p.kick * 0.6;
@@ -648,21 +778,35 @@ function fire(s, input) {
   let hitAny = false;
   for (let k = 0; k < w.pellets; k++) {
     const v = viewDir(yaw + spread(s) * loose, pitch + spread(s) * loose);
-    const wall = raycast(s.world, p.x, ey, p.z, v.x, v.y, v.z, 70);
-    let hit = null;
-    for (const e of s.enemies) {
-      if (e.hp <= 0) continue;
-      const h = rayEnemy(e, p.x, ey, p.z, v.x, v.y, v.z, hit ? hit.t : wall.t);
-      if (h) hit = { ...h, e };
-    }
-    const t = hit ? hit.t : wall.t;
-    const point = { x: p.x + v.x * t, y: ey + v.y * t, z: p.z + v.z * t };
-    rays.push(point);
-    if (hit) {
+    const wall = raycast(s.world, p.x, ey, p.z, v.x, v.y, v.z, w.reach || 70);
+    const at = (t) => ({ x: p.x + v.x * t, y: ey + v.y * t, z: p.z + v.z * t });
+    let through = w.pierce || 0;
+    let stopped = false;
+    let point = at(wall.t);
+    const done = new Set();
+    while (!stopped) {
+      let hit = null;
+      for (const e of s.enemies) {
+        if (e.hp <= 0 || done.has(e)) continue;
+        const h = rayEnemy(e, p.x, ey, p.z, v.x, v.y, v.z, hit ? hit.t : wall.t);
+        if (h) hit = { ...h, e };
+      }
+      const friend = rayPerson(s, p.x, ey, p.z, v.x, v.y, v.z, hit ? hit.t : wall.t);
+      if (friend) { point = at(friend.t); scare(s, friend.who, point); stopped = true; break; }
+      if (!hit) break;
       hitAny = true;
-      const fade = w.falloff ? Math.max(0.35, Math.min(1, 1.35 - t / (w.falloff * 1.8))) : 1;
-      hurtEnemy(s, hit.e, w.dmg * fade, { part: hit.part, ...point, dx: v.x, dy: v.y, dz: v.z, force: p.weapon === 'shotgun' ? 1.6 : p.weapon === 'smg' ? 0.7 : 1 });
-    } else if (wall.kind) {
+      done.add(hit.e);
+      const spot = at(hit.t);
+      // Heavy rounds go through a shield, and current runs straight across it.
+      const part = hit.part === 'shield' && (w.pierce || w.chain) ? 'body' : hit.part;
+      const fade = w.falloff ? Math.max(0.35, Math.min(1, 1.35 - hit.t / (w.falloff * 1.8))) : 1;
+      const info = { part, ...spot, dx: v.x, dy: v.y, dz: v.z, force: w.big ? 1.6 : w.mag > 20 ? 0.7 : 1 };
+      hurtEnemy(s, hit.e, w.dmg * fade, info);
+      if (w.chain) arcOn(s, hit.e, spot, w, info);
+      if (through-- <= 0) { stopped = true; point = spot; }
+    }
+    rays.push(point);
+    if (!stopped && wall.kind) {
       emit(s, 'impact', { ...point, nx: wall.nx, ny: wall.ny, nz: wall.nz, on: wall.ob ? wall.ob.kind : wall.kind, index: wall.ob ? wall.ob.index : -1 });
       if (wall.ob) { if (wall.ob.hp) hitAny = true; hurtProp(s, wall.ob, w.dmg, p.x, p.z); }
     }
@@ -670,6 +814,147 @@ function fire(s, input) {
   if (hitAny) s.stats.hits++;
   p.kick = Math.min(0.12, p.kick + w.kick * (1 - 0.4 * p.ads));
   emit(s, 'shot', { weapon: p.weapon, rays });
+}
+
+// Current jumps from the machine that was hit to others standing near it.
+function arcOn(s, from, spot, w, info) {
+  let at = { ...spot };
+  const seen = new Set([from]);
+  for (let k = 0; k < w.chain; k++) {
+    let next = null;
+    let best = 5;
+    for (const e of living(s)) {
+      const d = Math.hypot(e.x - at.x, e.z - at.z);
+      if (seen.has(e) || d > best || !canSee(s.world, at.x, at.y, at.z, e.x, e.y + e.h * 0.6, e.z)) continue;
+      best = d;
+      next = e;
+    }
+    if (!next) return;
+    seen.add(next);
+    const to = { x: next.x, y: next.y + next.h * 0.6, z: next.z };
+    emit(s, 'arc', { x: to.x, y: to.y, z: to.z, fx: at.x, fy: at.y, fz: at.z });
+    hurtEnemy(s, next, w.dmg * 0.6, { ...info, ...to, part: 'body' });
+    at = to;
+  }
+}
+
+// ---------------------------------------------------------------- people
+
+function rayPerson(s, ox, oy, oz, dx, dy, dz, max) {
+  let best = null;
+  for (const q of s.people) {
+    const top = q.state === 'bound' ? 1.05 : 1.7;
+    const mx = ox - q.x;
+    const mz = oz - q.z;
+    const a = dx * dx + dz * dz;
+    const b = mx * dx + mz * dz;
+    const h = b * b - a * (mx * mx + mz * mz - 0.075);
+    if (a < 1e-9 || h < 0) continue;
+    const t = (-b - Math.sqrt(h)) / a;
+    const y = oy + dy * t - q.y;
+    if (t > 0 && t < max && y > 0 && y < top && (!best || t < best.t)) best = { t, who: q };
+  }
+  return best;
+}
+
+// Nobody dies from a stray bullet here, but it costs you and they say so.
+function scare(s, q, at) {
+  q.scared = 1.6;
+  emit(s, 'personHit', { ...at });
+  if (s.t < (q.quiet || 0)) return;
+  q.quiet = s.t + 5;
+  s.stats.harmed++;
+  emit(s, 'radio', { key: 'careful', lines: [[q.id, RESCUES.careful[s.stats.harmed % RESCUES.careful.length]]] });
+}
+
+function give(s, kind) {
+  const p = s.player;
+  if (kind === 'health') p.hp = Math.min(100, p.hp + 50);
+  else if (kind === 'grenades') p.grenades = Math.min(4, p.grenades + 2);
+  else refill(p, 1.5);
+}
+
+function stepPeople(s, dt) {
+  const p = s.player;
+  for (const q of s.people) {
+    q.t += dt;
+    q.speed = 0;
+    q.scared = Math.max(0, q.scared - dt);
+    const dx = p.x - q.x;
+    const dz = p.z - q.z;
+    const d = Math.hypot(dx, dz);
+    if (q.state === 'bound') {
+      if (!q.called && d < 13 && (d < q.voice || canSee(s.world, p.x, p.y + EYE, p.z, q.x, q.y + 1.1, q.z))) {
+        q.called = true;
+        emit(s, 'radio', { key: 'call', lines: [[q.id, RESCUES.call[q.id]]] });
+      }
+      if (s.enemies.some((e) => e.hp > 0 && e.state !== 'dormant' && NEAR(e, q, 9))) q.scared = Math.max(q.scared, 0.3);
+      if (d < 1.55 && Math.abs(p.y - q.y) < 1.2) {
+        q.held += dt / 1.4;
+        s.act = { label: `Cutting ${q.name} loose`, k: q.held };
+        if (d < 0.6 && d > 1e-3) moveBody(s.world, p, (dx / d) * (0.6 - d), (dz / d) * (0.6 - d));
+        if (q.held >= 1) {
+          q.state = 'up'; q.t = 0;
+          s.freed.push(q.id);
+          s.stats.freed = s.freed.length;
+          give(s, q.gift);
+          const first = s.freed.length === 1 ? RESCUES.first : [];
+          emit(s, 'freed', { id: q.id, name: q.name, gift: q.gift, n: s.freed.length, of: PEOPLE.length, x: q.x, y: q.y, z: q.z });
+          emit(s, 'radio', { key: 'freed', lines: [...RESCUES[q.id], ...first] });
+        }
+      } else q.held = Math.max(0, q.held - dt);
+    } else if (q.state === 'up') {
+      if (q.t > 0.9) faceTo(q, p.x, p.z, 5, dt);
+      if (q.t > 4.2) { q.state = 'leave'; q.t = 0; }
+    } else {
+      // Back the way you came, to the front door.
+      if (!s.wayOut || s.wayOut.version !== s.world.navVersion) s.wayOut = { version: s.world.navVersion, field: flowField(s.world, START.x, START.z) };
+      const dir = flowDir(s.wayOut.field, s.world, q.x, q.z);
+      if (dir) {
+        const ox = q.x;
+        const oz = q.z;
+        faceTo(q, q.x + dir.x, q.z + dir.z, 7, dt);
+        moveBody(s.world, q, dir.x * 3.3 * dt, dir.z * 3.3 * dt);
+        q.speed = Math.hypot(q.x - ox, q.z - oz) / dt;
+        q.walk += q.speed * dt;
+      }
+      fall(s, q, dt);
+      if (!dir || (d > 9 && !canSee(s.world, p.x, p.y + EYE, p.z, q.x, q.y + 1.2, q.z))) q.state = 'gone';
+    }
+  }
+  if (s.people.some((q) => q.state === 'gone')) s.people = s.people.filter((q) => q.state !== 'gone');
+}
+
+// ---------------------------------------------------------------- supplies
+
+const thirsty = (p) => p.slots.some((k) => p.res[k] < WEAPONS[k].reserve);
+// Adds `boxes` boxes of ammunition to each gun carried. False when nothing fits.
+function refill(p, boxes) {
+  if (!thirsty(p)) return false;
+  for (const k of p.slots) if (WEAPONS[k].pack) p.res[k] = Math.min(WEAPONS[k].reserve, p.res[k] + Math.ceil(WEAPONS[k].pack * boxes));
+  return true;
+}
+
+// First aid points heal while you stand there. Ammunition lockers fill your guns.
+function stepPoints(s, dt) {
+  const p = s.player;
+  for (const q of s.points) {
+    if (!NEAR(p, q, 1.15) || Math.abs(p.y - q.y) > 1) { q.held = 0; continue; }
+    if (q.left <= 0) { s.hint = q.kind === 'med' ? 'This one is used up' : 'The locker is empty'; continue; }
+    if (q.kind === 'med') {
+      if (p.hp >= 100) { s.hint = 'First aid point'; continue; }
+      const k = Math.min(q.left, 100 - p.hp, 32 * dt);
+      p.hp += k;
+      q.left -= k;
+      s.act = { label: 'Patching up', k: p.hp / 100 };
+      if ((q.hum -= dt) <= 0) { q.hum = 0.35; emit(s, 'heal', { x: q.x, y: q.y + 1.2, z: q.z }); }
+    } else {
+      if (!thirsty(p)) { s.hint = 'Ammunition locker: you are full'; continue; }
+      q.held += dt / 0.8;
+      s.act = { label: 'Filling your guns', k: q.held };
+      if (q.held >= 1) { q.held = 0; q.left--; refill(p, 1.5); emit(s, 'pickup', { kind: 'ammo', x: q.x, y: q.y + 1, z: q.z }); }
+    }
+  }
 }
 
 function stepPlayer(s, input, dt) {
@@ -684,7 +969,7 @@ function stepPlayer(s, input, dt) {
   if (len > 1) { mx /= len; mz /= len; }
   const sprinting = input.sprint && mz > 0.5 && p.ads < 0.3 && !input.fire;
   p.sprint = sprinting && len > 0.6;
-  const top = (p.sprint ? 6.3 : 4.3) * (1 - 0.42 * p.ads);
+  const top = (p.sprint ? 6.3 : 4.3) * (1 - 0.42 * p.ads) * (w.heavy || 1);
   const sin = Math.sin(p.yaw);
   const cos = Math.cos(p.yaw);
   const wx = (cos * mx - sin * mz) * top;
@@ -718,11 +1003,10 @@ function stepPlayer(s, input, dt) {
   p.throwCool = Math.max(0, p.throwCool - dt);
   p.swap = Math.max(0, p.swap - dt);
   p.kick *= Math.exp(-dt * 9);
-  if (input.weapon && input.weapon !== p.weapon && p.owned[input.weapon]) switchTo(s, input.weapon);
+  const pick = input.weapon || p.slots[input.slot];
+  if (pick && pick !== p.weapon && carries(p, pick)) switchTo(s, pick);
   if (input.cycle) {
-    const owned = WEAPON_ORDER.filter((k) => p.owned[k]);
-    const i = owned.indexOf(p.weapon);
-    const next = owned[(i + input.cycle + owned.length) % owned.length];
+    const next = p.slots[(p.slots.indexOf(p.weapon) + 1) % p.slots.length];
     if (next !== p.weapon) switchTo(s, next);
   }
   if (p.reload > 0) {
@@ -740,7 +1024,8 @@ function stepPlayer(s, input, dt) {
     else if (p.res[p.weapon] > 0) startReload(s);
     else {
       emit(s, 'dry', {});
-      switchTo(s, WEAPON_ORDER.filter((k) => p.owned[k] && p.mag[k] + p.res[k] > 0).pop() || 'pistol');
+      const next = p.slots.find((k) => p.mag[k] + p.res[k] > 0) || 'pistol';
+      if (next !== p.weapon) switchTo(s, next);
     }
   } else if (!input.fire && p.mag[p.weapon] === 0 && p.reload <= 0 && p.res[p.weapon] > 0 && p.cool <= 0) startReload(s);
 
@@ -771,8 +1056,26 @@ function switchTo(s, weapon) {
   emit(s, 'swap', { weapon });
 }
 
-function stepPickups(s) {
+// Swaps the gun in hand for the one on the floor, and leaves the old one there.
+function takeGun(s, q) {
   const p = s.player;
+  const old = carries(p, p.weapon) ? p.weapon : p.slots.at(-1);
+  if (p.slots.length < SLOTS) p.slots.push(q.kind);
+  else {
+    p.slots[p.slots.indexOf(old)] = q.kind;
+    s.pickups.push({ kind: old, x: q.x, y: q.y, z: q.z, i: s.pickups.length, taken: false, mag: p.mag[old], res: old === 'pistol' ? Infinity : p.res[old] });
+  }
+  p.mag[q.kind] = q.mag ?? WEAPONS[q.kind].mag;
+  p.res[q.kind] = q.res ?? Math.round(WEAPONS[q.kind].reserve * 0.5);
+  switchTo(s, q.kind);
+  q.taken = true;
+  emit(s, 'pickup', { kind: q.kind, id: q.id, x: q.x, y: q.y, z: q.z });
+}
+
+function stepPickups(s, input) {
+  const p = s.player;
+  s.offer = null;
+  let near = 1.5;
   for (const q of s.pickups) {
     if (q.taken || Math.abs(q.x - p.x) > 1.35 || Math.abs(q.z - p.z) > 1.35 || Math.abs(q.y - 0.6 - p.y) > 1.6) continue;
     if (Math.hypot(q.x - p.x, q.z - p.z) > 1.3) continue;
@@ -780,25 +1083,28 @@ function stepPickups(s) {
       if (p.hp >= 99) continue;
       p.hp = Math.min(100, p.hp + 45);
     } else if (q.kind === 'ammo') {
-      if (!p.owned.smg) continue;
-      const k = q.dropped ? 0.5 : 1;
-      if (p.res.smg >= WEAPONS.smg.reserve && (!p.owned.shotgun || p.res.shotgun >= WEAPONS.shotgun.reserve)) continue;
-      p.res.smg = Math.min(WEAPONS.smg.reserve, p.res.smg + 64 * k);
-      if (p.owned.shotgun) p.res.shotgun = Math.min(WEAPONS.shotgun.reserve, p.res.shotgun + Math.round(8 * k));
+      if (!refill(p, q.dropped ? 0.5 : 1)) continue;
     } else if (q.kind === 'grenades') {
       if (p.grenades >= 4) continue;
       p.grenades = Math.min(4, p.grenades + (q.dropped ? 1 : 2));
     } else if (q.kind === 'tape') {
       s.tapes.push(q.id);
     } else {
-      p.owned[q.kind] = true;
-      p.mag[q.kind] = WEAPONS[q.kind].mag;
-      p.res[q.kind] = Math.max(p.res[q.kind] || 0, q.kind === 'smg' ? 96 : 18);
-      switchTo(s, q.kind);
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (carries(p, q.kind)) {
+        // A second copy of a gun you hold is just ammunition.
+        if (q.kind === 'pistol' || p.res[q.kind] >= WEAPONS[q.kind].reserve) continue;
+        p.res[q.kind] = Math.min(WEAPONS[q.kind].reserve, p.res[q.kind] + (q.res ?? WEAPONS[q.kind].pack) + (q.mag || 0));
+        q.taken = true;
+        emit(s, 'pickup', { kind: 'ammo', x: q.x, y: q.y, z: q.z });
+      } else if (p.slots.length < SLOTS) takeGun(s, q);
+      else if (d < near) { near = d; s.offer = q; }
+      continue;
     }
     q.taken = true;
     emit(s, 'pickup', { kind: q.kind, id: q.id, x: q.x, y: q.y, z: q.z });
   }
+  if (s.offer && input.take) { takeGun(s, s.offer); s.offer = null; }
 }
 
 function stepShots(s, dt) {
@@ -820,10 +1126,11 @@ function stepShots(s, dt) {
       hurtPlayer(s, b.dmg, b.x - b.vx, b.z - b.vz);
       continue;
     }
+    if (!b.passed && Math.hypot(p.x - cx, p.y + 1.4 - cy, p.z - cz) < 1.3) { b.passed = true; emit(s, 'whizz', { x: cx, y: cy, z: cz }); }
     if (wall.kind) {
       b.life = 0;
       emit(s, 'impact', { x: wall.x, y: wall.y, z: wall.z, nx: wall.nx, ny: wall.ny, nz: wall.nz, on: wall.ob ? wall.ob.kind : wall.kind, index: wall.ob ? wall.ob.index : -1, enemy: true });
-      if (wall.ob && PROPS[wall.ob.kind]?.blast) hurtProp(s, wall.ob, 9, b.x, b.z);
+      if (wall.ob && KINDS[wall.ob.kind]?.blast) hurtProp(s, wall.ob, 9, b.x, b.z);
       continue;
     }
     b.x += b.vx * dt;
@@ -952,8 +1259,8 @@ const STAGES = {
       const all = s.enemies.filter((e) => e.state === 'dormant');
       s.waves = [
         { left: 9, after: 2.2, go: () => { wake(s, all[0]); wake(s, all[3]); } },
-        { left: 1, after: 4, go: () => { wake(s, all[1]); wake(s, all[4]); many(s, 'tick', [[-6, 45]]); } },
-        { left: 1, after: 5, go: () => { wake(s, all[2]); wake(s, all[5]); many(s, 'tick', [[2.5, 47], [10, 47.6]]); } },
+        { left: 1, after: 4, go: () => { wake(s, all[1]); wake(s, all[4]); many(s, 'tick', [[-6, 45]]); many(s, 'drone', [[9.5, 45]]); } },
+        { left: 1, after: 5, go: () => { wake(s, all[2]); wake(s, all[5]); many(s, 'tick', [[2.5, 47]]); many(s, 'bulwark', [[2.5, 61.2]]); } },
       ];
     },
     tick(s) {
@@ -969,9 +1276,9 @@ const STAGES = {
     enter(s) {
       s.marker = { x: 2.5, y: -1.4, z: -66.6 };
       s.waves = [
-        { left: 9, go: () => many(s, 'hushman', [[2.6, 76.6], [-6.4, 73], [9, 79]]) },
-        { left: 1, go: () => many(s, 'hushman', [[-3, 85], [13, 73.2], [6.5, 84.6]]) },
-        { left: 1, go: () => { many(s, 'tick', [[2.5, 77], [-1, 74], [10.6, 85]]); many(s, 'hushman', [[-9, 79.2], [2.5, 85.6]]); } },
+        { left: 9, go: () => { many(s, 'hushman', [[2.6, 76.6], [-6.4, 73]]); many(s, 'marksman', [[2.5, 85.6]]); } },
+        { left: 1, go: () => { many(s, 'hushman', [[-3, 85], [6.5, 84.6]]); many(s, 'bulwark', [[13, 73.2]]); } },
+        { left: 1, go: () => { many(s, 'tick', [[2.5, 77], [-1, 74]]); many(s, 'drone', [[10.6, 85]]); many(s, 'hushman', [[-9, 79.2]]); many(s, 'stoker', [[2.5, 85.6]]); } },
       ];
     },
     tick(s) {
@@ -1006,8 +1313,8 @@ const STAGES = {
       s.marker = { x: PHONE.x, y: -1.6, z: -119.2 };
       many(s, 'tick', [[-5.4, 106], [9.5, 108.6], [2, 114.6]]);
       s.waves = [
-        { left: 1, go: () => many(s, 'hushman', [[9.6, 117], [3, 118]]) },
-        { left: 1, go: () => many(s, 'tick', [[-5, 109], [1.5, 109.4], [9, 110.6]]) },
+        { left: 1, go: () => { many(s, 'hushman', [[9.6, 117]]); many(s, 'stoker', [[3, 118]]); } },
+        { left: 1, go: () => { many(s, 'tick', [[-5, 109], [9, 110.6]]); many(s, 'drone', [[1.5, 109.4], [3.5, 116]]); } },
       ];
     },
     tick(s) {
@@ -1046,8 +1353,8 @@ const STAGES = {
       if (near) s.marker = near;
       if (s.relays > (s.flags.relaySeen || 0)) {
         s.flags.relaySeen = s.relays;
-        if (s.relays === 1) { say(s, 'relay1'); many(s, 'tick', [[2.5, 141], [9, 141.6]]); many(s, 'hushman', [[8, 160]]); }
-        if (s.relays === 2) { say(s, 'relay2'); many(s, 'hushman', [[-8, 158.6], [12, 142]]); many(s, 'tick', [[-6.4, 145]]); }
+        if (s.relays === 1) { say(s, 'relay1'); many(s, 'tick', [[2.5, 141]]); many(s, 'drone', [[9, 141.6]]); many(s, 'marksman', [[8, 160]]); }
+        if (s.relays === 2) { say(s, 'relay2'); many(s, 'stoker', [[-8, 158.6]]); many(s, 'bulwark', [[12, 142]]); many(s, 'drone', [[-6.4, 145]]); }
         if (s.relays >= 3) { reach(s, 5); setStage(s, 'warden'); }
       }
     },
@@ -1093,6 +1400,7 @@ const STAGES = {
         s.phase = 'won';
         emit(s, 'won', {});
         say(s, 'won');
+        if (s.freed.length) emit(s, 'radio', { key: 'out', lines: [['real', RESCUES.out(s.freed.length, PEOPLE.length)]] });
       }
       stepSlabs(s, dt);
       stepSteam(s, dt);
@@ -1155,6 +1463,7 @@ export function step(s, dt, input) {
   s.stageT += dt;
   s.stats.time += dt;
   s.hint = null;
+  s.act = null;
   stepPlayer(s, input, dt);
   s.flowT -= dt;
   const cell = cellAt(s.player.x, s.player.z);
@@ -1171,14 +1480,17 @@ export function step(s, dt, input) {
   stepShots(s, dt);
   stepNades(s, dt);
   while (s.pending.length && s.pending[0].at <= s.t) {
-    const { o } = s.pending.shift();
+    const { o, boom } = s.pending.shift();
+    if (boom) { explode(s, boom.x, boom.y, boom.z, 3.6, 95, false); continue; }
     if (!o.alive) continue;
     removeObstacle(s.world, o);
     emit(s, 'break', { kind: 'barrel', index: o.index, x: o.x, y: o.y0 + 0.5, z: o.z, fx: o.x, fz: o.z });
     explode(s, o.x, o.y0 + 0.5, o.z, 4.6, 130, false);
   }
   if (s.phase !== 'play') return;
-  stepPickups(s);
+  stepPickups(s, input);
+  stepPeople(s, dt);
+  stepPoints(s, dt);
   if (s.stage !== 'power' && s.stage !== 'lab') { s.use = null; s.useT = 0; }
   STAGES[s.stage].tick(s, dt);
   stepDoors(s.world, dt);
@@ -1198,6 +1510,7 @@ export function rankFor(stats, diff) {
   score += Math.max(0, Math.min(40, 40 * (1.6 - stats.time / par)));
   score += Math.min(30, accuracy * 42);
   score += Math.max(0, 20 - stats.deaths * 5);
+  score += Math.min(10, (stats.freed || 0) * 2) - Math.min(9, (stats.harmed || 0) * 3);
   score += diff === 'hard' ? 14 : diff === 'normal' ? 8 : 2;
   const rank = score >= 82 ? 'S' : score >= 66 ? 'A' : score >= 48 ? 'B' : 'C';
   return { rank, score: Math.round(score), accuracy };

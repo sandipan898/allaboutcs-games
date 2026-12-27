@@ -1,8 +1,12 @@
 // Plays the mission through the same inputs a person has: turning at a limited
 // rate, walking, aiming and firing. The checks use it to prove the mission can be
 // finished, and the capture scripts turn its choices into real key presses.
-import { EYE, living, aimTarget } from './mission.js';
+import { EYE, WEAPONS, SLOTS, living, aimTarget, isGun, carries } from './mission.js';
 import { flowField, flowDir, canSee } from './world.js';
+
+// Guns from most to least useful in steady hands.
+const BEST = ['lmg', 'smg', 'arc', 'shotgun', 'magnum', 'rifle', 'pistol'];
+const rank = (k) => BEST.indexOf(k);
 
 export function createAutopilot({ turn = 4.5, react = 0.25, error = 0.02, use = {} } = {}) {
   const field = { cell: '', data: null };
@@ -12,6 +16,9 @@ export function createAutopilot({ turn = 4.5, react = 0.25, error = 0.02, use = 
   let strafeT = 0;
   let noise = 0;
   let nadeT = 4;
+  let errand = null; // an item stays the goal when a corner hides it for a moment
+  let errandT = 0;
+  const skip = new Set();
 
   return function pilot(s, dt) {
     const p = s.player;
@@ -20,7 +27,7 @@ export function createAutopilot({ turn = 4.5, react = 0.25, error = 0.02, use = 
     let bestD = Infinity;
     for (const e of living(s)) {
       if (e.state === 'drop') continue;
-      const h = e.type === 'tick' ? 0.42 : e.type === 'warden' ? 1.78 : 1.25;
+      const h = { tick: 0.42, warden: 1.78, drone: 0.25 }[e.type] || 1.25;
       const d = Math.hypot(e.x - p.x, e.z - p.z) - (e.state === 'aim' || e.state === 'lunge' ? 3 : 0);
       if (d < bestD && canSee(s.world, p.x, p.y + EYE, p.z, e.x, e.y + h, e.z)) {
         bestD = d;
@@ -49,13 +56,22 @@ export function createAutopilot({ turn = 4.5, react = 0.25, error = 0.02, use = 
     // Look for the nearest item worth a detour when nothing is shooting.
     let spot = goal;
     if (!target && !hurry) {
+      if (errand && (errandT -= dt) <= 0) { skip.add(errand); errand = null; }
       let near = 7;
       for (const q of s.pickups) {
-        if (q.taken || Math.abs(q.y - p.y) > 1.8) continue;
-        const want = q.kind === 'smg' || q.kind === 'shotgun' || q.kind === 'tape' || (q.kind === 'health' && p.hp < 80) || (q.kind === 'ammo' && p.owned.smg && p.res.smg < 120) || (q.kind === 'grenades' && p.grenades < 3);
+        if (q.taken || skip.has(q) || Math.abs(q.y - p.y) > 1.8) continue;
+        const gun = isGun(q.kind) && !carries(p, q.kind) && (p.slots.length < SLOTS || p.slots.some((k) => rank(k) > rank(q.kind)));
+        const want = gun || q.kind === 'tape' || (q.kind === 'health' && p.hp < 80) || (q.kind === 'ammo' && p.slots.some((k) => p.res[k] < WEAPONS[k].reserve * 0.6)) || (q.kind === 'grenades' && p.grenades < 3);
         const d = Math.hypot(q.x - p.x, q.z - p.z);
-        if (want && d < near && canSee(s.world, p.x, p.y + EYE, p.z, q.x, q.y + 0.2, q.z)) { near = d; spot = q; }
+        const kept = q === errand;
+        if (want && (kept || (d < near && canSee(s.world, p.x, p.y + EYE, p.z, q.x, q.y + 0.2, q.z)))) { near = kept ? 0 : d; spot = q; }
       }
+      for (const q of s.people) {
+        const d = Math.hypot(q.x - p.x, q.z - p.z);
+        if (q.state === 'bound' && !skip.has(q) && (q === errand || (d < 12 && canSee(s.world, p.x, p.y + EYE, p.z, q.x, q.y + 0.9, q.z)))) { spot = q; break; }
+      }
+      if (spot !== goal && spot !== errand) { errand = spot; errandT = 9; }
+      if (spot === goal) errand = null;
     }
     let wx = 0;
     let wz = 0;
@@ -93,9 +109,12 @@ export function createAutopilot({ turn = 4.5, react = 0.25, error = 0.02, use = 
       input.grenade = true;
       nadeT = 7;
     }
-    if (p.owned.shotgun && target && target.dist < 6 && (p.mag.shotgun > 0)) input.weapon = 'shotgun';
-    else if (p.owned.smg && p.mag.smg + p.res.smg > 0) input.weapon = 'smg';
-    else input.weapon = 'pistol';
+    const loaded = p.slots.filter((k) => p.mag[k] + p.res[k] > 0).sort((a, b) => rank(a) - rank(b));
+    input.weapon = target && target.dist < 6 && carries(p, 'shotgun') && p.mag.shotgun > 0 ? 'shotgun' : loaded[0];
+    if (s.offer && !target) {
+      const worst = p.slots.slice().sort((a, b) => rank(b) - rank(a))[0];
+      if (rank(worst) > rank(s.offer.kind)) { input.weapon = worst; input.take = p.weapon === worst; }
+    }
     if (!target && p.mag[p.weapon] < 12 && p.weapon !== 'pistol') input.reload = true;
     const sin = Math.sin(input.yaw);
     const cos = Math.cos(input.yaw);

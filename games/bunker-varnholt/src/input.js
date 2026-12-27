@@ -3,12 +3,13 @@ import { aimTarget } from './sim/mission.js';
 import { settings, isTouch } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
-const WEAPON_KEYS = { Digit1: 'pistol', Digit2: 'smg', Digit3: 'shotgun', Numpad1: 'pistol', Numpad2: 'smg', Numpad3: 'shotgun' };
+const SLOT_KEYS = { Digit1: 0, Digit2: 1, Numpad1: 0, Numpad2: 1 };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function createInput(canvas, on) {
   const keys = new Set();
-  const once = { jump: false, reload: false, grenade: false, weapon: null, cycle: 0 };
+  const NONE = { jump: false, reload: false, grenade: false, take: false, padX: false, slot: null, cycle: 0 };
+  const once = { ...NONE };
   const stick = { id: null, x: 0, y: 0, ox: 0, oy: 0, sprint: false };
   const look = { id: null, x: 0, y: 0, moved: 0 };
   const touches = new Map();
@@ -49,7 +50,7 @@ export function createInput(canvas, on) {
       stick.x = stick.y = 0;
       touches.clear();
       touched = false;
-      Object.assign(once, { jump: false, reload: false, grenade: false, weapon: null, cycle: 0 });
+      Object.assign(once, NONE);
       document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on'));
       dropStick();
     },
@@ -91,7 +92,8 @@ export function createInput(canvas, on) {
       const magnet = !settings.assist ? 0 : touchy ? 0.055 : api.mode === 'pad' ? 0.045 : 0.011;
       let auto = false;
       if (touchy && settings.autoFire) {
-        const t = aimTarget(s, s.player.weapon === 'shotgun' ? 0.09 : 0.05, api.yaw, api.pitch, s.player.weapon === 'shotgun' ? 9 : 30);
+        const { weapon } = s.player;
+        const t = aimTarget(s, weapon === 'shotgun' ? 0.09 : 0.05, api.yaw, api.pitch, { shotgun: 9, arc: 22 }[weapon] || 30);
         // Wait for a steady aim, so it feels like your shot and never fires before you have moved.
         onTarget = t && touched ? onTarget + 1 : 0;
         auto = onTarget > 14 && !(t.ref.type === 'warden' && t.ref.open < 0.35);
@@ -101,11 +103,9 @@ export function createInput(canvas, on) {
         fire: mouseFire || padFire || touchFire || auto || keys.has('Enter'),
         ads: mouseAds || padAds || touchAds,
         sprint: k('ShiftLeft', 'ShiftRight') || stick.sprint || pad.sprint,
-        jump: once.jump || keys.has('Space'), reload: once.reload, grenade: once.grenade, weapon: once.weapon, cycle: once.cycle,
+        jump: once.jump || keys.has('Space'), reload: once.reload || (once.padX && !s.offer), grenade: once.grenade, take: once.take || once.padX, slot: once.slot, cycle: once.cycle,
       };
-      once.jump = once.reload = once.grenade = false;
-      once.weapon = null;
-      once.cycle = 0;
+      Object.assign(once, NONE);
       return input;
     },
   };
@@ -123,7 +123,8 @@ export function createInput(canvas, on) {
     if (e.code === 'KeyR') once.reload = true;
     if (e.code === 'KeyG') once.grenade = true;
     if (e.code === 'KeyQ') once.cycle = 1;
-    if (WEAPON_KEYS[e.code]) once.weapon = WEAPON_KEYS[e.code];
+    if (e.code === 'KeyE') once.take = true;
+    if (e.code in SLOT_KEYS) once.slot = SLOT_KEYS[e.code];
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => { api.clear(); on.lost(); });
@@ -178,6 +179,7 @@ export function createInput(canvas, on) {
       return;
     }
     if (e.target.closest?.('#ammo')) { once.reload = true; return; }
+    if (e.target.closest?.('#use.offer')) { once.take = true; return; }
     if (e.clientX < innerWidth * 0.45 && stick.id === null) {
       Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0 });
       base.style.cssText = `left:${e.clientX}px;top:${e.clientY}px;bottom:auto`;
@@ -239,7 +241,7 @@ export function createInput(canvas, on) {
     padFire = down[7];
     padAds = down[6];
     if (hit(0)) once.jump = true;
-    if (hit(2)) once.reload = true;
+    if (hit(2)) once.padX = true;
     if (hit(3) || hit(5)) once.cycle = 1;
     if (hit(4) || hit(1)) once.grenade = true;
     if (hit(10)) padSprint = !padSprint;

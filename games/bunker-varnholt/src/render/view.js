@@ -11,6 +11,8 @@ import { createMaterials } from './materials.js';
 import { atlas, buildRooms, roomMap, visibleRooms } from './levelmesh.js';
 import { buildProps } from './props.js';
 import { createActors } from './actors.js';
+import { createPeople } from './people.js';
+import { createMoving } from './decor.js';
 import { createEffects } from './effects.js';
 import { createViewmodel } from './viewmodel.js';
 import { createEnding } from './ending.js';
@@ -61,6 +63,8 @@ export async function createView(canvas, gl, progress = () => {}) {
   for (const m of Object.values(props.doors)) scene.add(m);
   const fx = createEffects(scene, materials);
   const actors = createActors(scene, materials, fx);
+  const people = createPeople(scene, materials, fx);
+  const moving = createMoving(scene, materials);
   const gun = createViewmodel(materials);
   camera.add(gun.group);
   const post = createPost(renderer);
@@ -75,9 +79,18 @@ export async function createView(canvas, gl, progress = () => {}) {
     smg(b) { b.box(0.05, 0.07, 0.5, { color: 0x34393d, metal: 0.7, bevel: 0.01 }); b.cyl(0.02, 0.02, 0.25, 8, { at: [0, 0.01, -0.35], rot: [Math.PI / 2, 0, 0], color: 0x2c3033, metal: 0.8 }); b.box(0.03, 0.2, 0.05, { at: [0, -0.12, -0.06], color: 0x2c3033, metal: 0.7 }); b.box(0.04, 0.1, 0.05, { at: [0, -0.07, 0.12], layer: S.plank }); },
     shotgun(b) { for (const x of [-0.02, 0.02]) b.cyl(0.02, 0.02, 0.6, 10, { at: [x, 0.02, -0.25], rot: [Math.PI / 2, 0, 0], color: 0x3b4146, metal: 0.8 }); b.box(0.06, 0.08, 0.2, { at: [0, 0, 0.1], color: 0x34393d, metal: 0.7 }); b.box(0.045, 0.08, 0.28, { at: [0, -0.04, 0.32], rot: [-0.25, 0, 0], layer: S.plank, color: 0x7a4d28 }); },
   };
+  const STEEL = { color: 0x3b4146, metal: 0.8 };
+  Object.assign(pickModels, {
+    pistol(b) { b.box(0.035, 0.05, 0.24, { ...STEEL, bevel: 0.006 }); b.box(0.034, 0.13, 0.055, { at: [0, -0.08, 0.08], rot: [0.22, 0, 0], layer: S.plank, color: 0x7c6748 }); },
+    magnum(b) { b.cyl(0.018, 0.018, 0.28, 10, { at: [0, 0.03, -0.18], rot: [Math.PI / 2, 0, 0], color: 0x6a7278, metal: 0.9 }); b.cyl(0.038, 0.038, 0.09, 14, { at: [0, 0.01, 0], rot: [Math.PI / 2, 0, 0], color: 0x747d84, metal: 0.9 }); b.box(0.034, 0.05, 0.14, { at: [0, 0.01, 0.04], color: 0x596066, metal: 0.8, bevel: 0.006 }); b.box(0.04, 0.14, 0.06, { at: [0, -0.08, 0.1], rot: [0.32, 0, 0], layer: S.plank, color: 0x8a5a34, bevel: 0.012 }); },
+    rifle(b) { b.cyl(0.016, 0.02, 0.8, 10, { at: [0, 0.02, -0.4], rot: [-Math.PI / 2, 0, 0], ...STEEL }); b.box(0.05, 0.06, 0.5, { at: [0, -0.02, -0.12], layer: S.plank, color: 0x7a5433, bevel: 0.014 }); b.box(0.045, 0.1, 0.32, { at: [0, -0.05, 0.28], rot: [-0.2, 0, 0], layer: S.plank, color: 0x7a5433, bevel: 0.014 }); b.cyl(0.026, 0.026, 0.3, 12, { at: [0, 0.085, 0], rot: [Math.PI / 2, 0, 0], color: 0x2c3033, metal: 0.7 }); b.cyl(0.028, 0.028, 0.01, 12, { at: [0, 0.085, -0.155], rot: [Math.PI / 2, 0, 0], color: 0x7fd0ff, glow: 0.4 }); },
+    lmg(b) { b.box(0.07, 0.1, 0.4, { ...STEEL, bevel: 0.01 }); b.cyl(0.034, 0.034, 0.4, 12, { at: [0, 0.02, -0.38], rot: [Math.PI / 2, 0, 0], ...STEEL }); b.cyl(0.11, 0.11, 0.07, 20, { at: [0, -0.1, -0.05], rot: [Math.PI / 2, 0, 0], color: 0x3f474c, metal: 0.7 }); b.ring(0.11, 0.008, { at: [0, -0.1, -0.012], color: 0xb58d45, metal: 0.9, seg: 20 }); b.box(0.05, 0.1, 0.24, { at: [0, -0.03, 0.3], layer: S.plank, color: 0x6b5740, bevel: 0.014 }); },
+    arc(b) { b.box(0.065, 0.09, 0.28, { at: [0, 0, 0.06], color: 0x4b5558, metal: 0.6, bevel: 0.012 }); b.cyl(0.016, 0.016, 0.4, 10, { at: [0, 0.02, -0.26], rot: [Math.PI / 2, 0, 0], color: 0x2fcfff, glow: 0.6 }); for (let k = 0; k < 6; k++) b.ring(0.044 - k * 0.003, 0.008, { at: [0, 0.02, -0.12 - k * 0.055], color: 0xa5613a, metal: 0.95, seg: 18 }); b.box(0.04, 0.12, 0.055, { at: [0, -0.09, 0.12], rot: [0.3, 0, 0], layer: S.plank, color: 0x7c6748 }); },
+  });
   const pickGeo = Object.fromEntries(Object.entries(pickModels).map(([k, f]) => { const b = new Builder(); f(b); return [k, b.build()]; }));
-  const PICK_GLOW = { health: [0.4, 1.7, 0.7], ammo: [1.7, 1.2, 0.3], grenades: [0.9, 1.4, 0.4], tape: [0.5, 1.2, 2.2], smg: [2.2, 1.5, 0.5], shotgun: [2.2, 1.5, 0.5] };
+  const PICK_GLOW = { health: [0.4, 1.7, 0.7], ammo: [1.7, 1.2, 0.3], grenades: [0.9, 1.4, 0.4], tape: [0.5, 1.2, 2.2], smg: [2.2, 1.5, 0.5], shotgun: [2.2, 1.5, 0.5], pistol: [1.6, 1.3, 0.8], magnum: [2.4, 1.3, 0.5], rifle: [0.9, 1.7, 2.3], lmg: [2.6, 1.0, 0.4], arc: [0.5, 1.9, 2.8] };
   let pickMeshes = [];
+  let kick = 0; // how hard the last blast shook the scenery
   const nadeGeo = new Builder().ball(0.06, { color: 0x46503a, metal: 0.4, stretch: [1, 1.25, 1] }).cyl(0.02, 0.02, 0.05, 8, { at: [0, 0.08, 0], color: 0xb58d45, metal: 0.8 }).build();
   const nadeMeshes = Array.from({ length: 5 }, () => { const m = new THREE.Mesh(nadeGeo, materials.things); m.visible = false; m.castShadow = true; scene.add(m); return m; });
 
@@ -254,6 +267,7 @@ export async function createView(canvas, gl, progress = () => {}) {
     begin(s, physics) {
       props.reset(s.world.obs);
       actors.reset();
+      people.reset();
       fx.setWorld(s.world, physics);
       for (const m of pickMeshes) scene.remove(m);
       pickMeshes = [];
@@ -264,7 +278,7 @@ export async function createView(canvas, gl, progress = () => {}) {
     },
     powerOn() { powerT = 0; },
     // A value that is not a number would stick here and turn the whole view black.
-    shake(k) { if (Number.isFinite(k)) trauma = Math.min(1, trauma + k); },
+    shake(k) { if (Number.isFinite(k)) { trauma = Math.min(1, trauma + k); kick = Math.max(kick, k - 0.35); } },
     hurt(k) { if (Number.isFinite(k)) hurt = Math.min(1, hurt + k); },
     slabDown(i) { slabs[i].v = 0.001; slabs[i].y = LEVEL.slabs[i].y + 4.2; },
     // Points the camera. `look` is where the player is aiming right now, which can
@@ -328,7 +342,8 @@ export async function createView(canvas, gl, progress = () => {}) {
       });
       s.pickups.forEach((p, i) => {
         let m = pickMeshes[i];
-        if (!m) { m = pickMeshes[i] = new THREE.Mesh(pickGeo[p.kind], materials.things); m.castShadow = true; m.receiveShadow = true; scene.add(m); }
+        if (m && m.userData.kind !== p.kind) { scene.remove(m); m = null; }
+        if (!m) { m = pickMeshes[i] = new THREE.Mesh(pickGeo[p.kind], materials.things); m.castShadow = true; m.receiveShadow = true; m.userData.kind = p.kind; scene.add(m); }
         m.visible = !p.taken && visibleAt(p.x, p.z);
         if (!m.visible) return;
         m.position.set(p.x, p.y - 0.12 + Math.sin(t * 2.2 + i) * 0.035, p.z);
@@ -352,6 +367,34 @@ export async function createView(canvas, gl, progress = () => {}) {
       }
       for (const j of s.steam) if (j.on && visibleAt(j.x, j.z)) for (let k = 0; k < (tier.id === 'low' ? 1 : 3); k++) fx.steam(j.x + 2.2, j.y + 0.3 + Math.random() * 2, j.z, -7, 0, 0);
       actors.update(s, dt, visibleAt);
+      people.update(s, dt, visibleAt);
+      moving.update(s, dt, t, vis, kick);
+      kick = 0;
+      for (const q of s.points) {
+        if (!visibleAt(q.x, q.z)) continue;
+        // The lamp fades as the supply runs down.
+        const w = (0.25 + 0.75 * (q.left / q.full)) * (q.left > 0 ? 0.8 + 0.2 * Math.sin(t * 2.4) : 0.15);
+        if (q.kind === 'med') fx.glow(q.lx, q.y + 1.42, q.lz, 0.5, 0.12 * w, 0.6 * w, 0.26 * w, 0.1);
+        else fx.glow(q.lx, q.y + 0.5, q.lz, 0.6, 1.6 * w, 0.95 * w, 0.25 * w, 0.1);
+      }
+      for (const e of s.enemies) {
+        if (e.hp <= 0 || !visibleAt(e.x, e.z)) continue;
+        if (e.type === 'marksman' && e.state === 'aim' && e.lock) {
+          const m = actors.muzzle(e.id, tmp);
+          if (!m) continue;
+          const hot = e.locked ? 1 : 0.35 + 0.45 * e.glow;
+          const { x, y, z } = m;
+          fx.beam(x, y, z, e.lock.x, e.lock.y, e.lock.z, e.locked ? 0.022 : 0.011, 7 * hot, e.locked ? 2.6 : 0.35, e.locked ? 2 : 0.2);
+          fx.beam(e.lock.x, e.lock.y, e.lock.z, x, y, z, e.locked ? 0.022 : 0.011, 7 * hot, e.locked ? 2.6 : 0.35, e.locked ? 2 : 0.2);
+          fx.glow(e.lock.x, e.lock.y, e.lock.z, 0.1, 6 * hot, 0.4, 0.2, 0.2);
+        } else if (e.type === 'stoker' && e.state === 'fire' && dt > 0) {
+          const m = actors.muzzle(e.id, tmp);
+          if (!m) continue;
+          const { x, y, z } = m;
+          for (let k = 0; k < (tier.id === 'low' ? 1 : 2); k++) fx.flame(x, y, z, -Math.sin(e.yaw), (s.player.y + 0.9 - y) / 6, -Math.cos(e.yaw));
+          fx.light(1, x - Math.sin(e.yaw) * 1.6, y + 0.2, z - Math.cos(e.yaw) * 1.6, 6 + Math.random() * 4, 0xff8a3a);
+        }
+      }
       if (s.boss && s.boss.hp > 0 && s.boss.hp < s.boss.max * 0.5 && Math.random() < dt * 14) fx.smoke(s.boss.x, s.boss.y + 2.4, s.boss.z, 1, 0.4, 0.05, 1.4, 0.3, 1.6);
 
       // The air takes on the colour of the room.
@@ -366,8 +409,14 @@ export async function createView(canvas, gl, progress = () => {}) {
       const bright = lamp[room].x;
       // Close surfaces would burn out, so it dims as your eyes would.
       const cp = Math.cos(camera.rotation.x);
-      const ahead = raycast(s.world, camera.position.x, camera.position.y, camera.position.z,
+      let ahead = raycast(s.world, camera.position.x, camera.position.y, camera.position.z,
         -Math.sin(camera.rotation.y) * cp, Math.sin(camera.rotation.x), -Math.cos(camera.rotation.y) * cp, 7).t;
+      for (const q of s.people) {
+        const dx = q.x - camera.position.x;
+        const dz = q.z - camera.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d < ahead && -dx * Math.sin(camera.rotation.y) - dz * Math.cos(camera.rotation.y) > d * 0.8) ahead = Math.max(0.6, d);
+      }
       const near = Math.max(0.05, Math.min(1, ahead / 7) ** 1.4);
       torch.intensity += ((bright > 0.5 ? 7 : 20) * near - torch.intensity) * Math.min(1, dt * 9);
 

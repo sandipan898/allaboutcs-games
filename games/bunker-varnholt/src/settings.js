@@ -8,7 +8,7 @@ export const save = (key, value) => { try { localStorage.setItem(PREFIX + key, J
 
 const touch = matchMedia('(pointer: coarse)').matches;
 export const settings = {
-  quality: 'auto', sens: 1, invert: false, autoFire: true, assist: true, shake: 1, volume: 0.8, music: 0.7, stats: false,
+  quality: 'auto', sens: 1, invert: false, autoFire: true, assist: true, shake: 1, volume: 0.8, music: 0.7, ambience: 0.6, stats: false,
   ...read('settings', {}),
 };
 export const store = {

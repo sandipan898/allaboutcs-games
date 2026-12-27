@@ -23,9 +23,18 @@ const HUSHMAN = [
   [1, 0, 0.28, 0.19, null, null, 'fixed'],
 ];
 
-function hushmanGeo() {
+// Four machines share this body. What they carry, wear and see with tells them apart.
+const LOOKS = {
+  hushman: { coat: 0x5a6148, coat2: 0x4c533d, helm: 0x434a3a, lens: 0xff9a3a },
+  bulwark: { coat: 0x434d57, coat2: 0x363e46, helm: 0x39424a, lens: 0xffd23a },
+  marksman: { coat: 0x5a4038, coat2: 0x46322c, helm: 0x3a2b27, lens: 0xff2a18 },
+  stoker: { coat: 0x7a5228, coat2: 0x5e3f20, helm: 0x5e5145, lens: 0xff6a1a },
+};
+
+function soldierGeo(kind) {
   const b = new Builder(true);
-  const coat = 0x5a6148; const coat2 = 0x4c533d; const dark = 0x23262a;
+  const { coat, coat2, helm, lens } = LOOKS[kind];
+  const dark = 0x23262a;
   // Pelvis and coat skirt.
   b.cyl(0.21, 0.19, 0.22, 12, { bone: 0, color: coat2, layer: S.rock, scale: 0.2, at: [0, 0, 0] });
   b.cyl(0.215, 0.215, 0.06, 14, { bone: 0, color: 0x3a2a1c, at: [0, 0.09, 0] });
@@ -38,21 +47,51 @@ function hushmanGeo() {
   b.box(0.05, 0.46, 0.3, { bone: 1, color: 0x3a2a1c, at: [-0.12, 0.27, 0], rot: [0, 0, 0.2] });
   for (const x of [-0.25, 0.25]) b.ball(0.095, { bone: 1, color: T.steel, metal: 0.8, at: [x, 0.45, 0], seg: 10 });
   b.cyl(0.075, 0.06, 0.1, 10, { bone: 1, color: dark, metal: 0.6, at: [0, 0.55, 0] });
-  // Backpack boiler with the key in it.
-  b.box(0.3, 0.38, 0.13, { bone: 1, color: 0x3d4230, metal: 0.4, bevel: 0.03, at: [0, 0.28, 0.2] });
-  b.cyl(0.05, 0.05, 0.36, 10, { bone: 1, color: T.copper, metal: 0.9, at: [-0.19, 0.28, 0.2] });
-  b.cyl(0.05, 0.05, 0.36, 10, { bone: 1, color: T.copper, metal: 0.9, at: [0.19, 0.28, 0.2] });
+  if (kind === 'stoker') {
+    // Fuel tanks: big, red and the first thing to shoot at.
+    for (const x of [-0.12, 0.12]) {
+      b.cyl(0.115, 0.115, 0.5, 14, { bone: 1, color: 0xa8301f, metal: 0.4, at: [x, 0.3, 0.27] });
+      for (const y of [0.05, 0.55]) b.ball(0.115, { bone: 1, color: 0xa8301f, metal: 0.4, at: [x, y, 0.27], stretch: [1, 0.5, 1], seg: 14 });
+      b.cyl(0.118, 0.118, 0.05, 14, { bone: 1, color: 0xff8a2a, glow: 0.6, at: [x, 0.38, 0.27], open: true });
+    }
+    b.pipe([[0.12, 0.6, 0.27], [0.2, 0.68, 0.1], [0.27, 0.45, -0.02]], 0.022, { bone: 1, color: T.black, seg: 6 });
+  } else {
+    // Backpack boiler with the key in it.
+    b.box(0.3, 0.38, 0.13, { bone: 1, color: kind === 'hushman' ? 0x3d4230 : coat2, metal: 0.4, bevel: 0.03, at: [0, 0.28, 0.2] });
+    b.cyl(0.05, 0.05, 0.36, 10, { bone: 1, color: T.copper, metal: 0.9, at: [-0.19, 0.28, 0.2] });
+    b.cyl(0.05, 0.05, 0.36, 10, { bone: 1, color: T.copper, metal: 0.9, at: [0.19, 0.28, 0.2] });
+  }
+  if (kind === 'bulwark') for (const s of [-1, 1]) {
+    b.box(0.22, 0.09, 0.3, { bone: 1, color: 0x59646e, metal: 0.7, bevel: 0.03, at: [s * 0.29, 0.53, 0], rot: [0, 0, s * -0.3] });
+    b.box(0.17, 0.32, 0.06, { bone: s < 0 ? 7 : 9, color: 0x59646e, metal: 0.7, bevel: 0.02, at: [0, -0.2, -0.1] });
+    b.box(0.13, 0.3, 0.05, { bone: s < 0 ? 8 : 10, color: 0x59646e, metal: 0.7, bevel: 0.02, at: [0, -0.2, -0.085] });
+  }
+  if (kind === 'marksman') {
+    // A long cape, so its outline is a narrow triangle.
+    b.box(0.46, 0.74, 0.05, { bone: 1, color: coat2, layer: S.rock, scale: 0.2, bevel: 0.02, at: [0, 0.12, 0.29], rot: [-0.1, 0, 0], taper: 0.7 });
+    for (const s of [-1, 1]) b.box(0.2, 0.42, 0.34, { bone: 1, color: coat2, layer: S.rock, scale: 0.2, bevel: 0.04, at: [s * 0.27, 0.34, 0.04], rot: [0, 0, s * 0.22], taper: 0.6 });
+  }
   // Head: gas mask with two lenses, one long filter, and a flared helmet.
   b.ball(0.135, { bone: 2, color: 0x35382f, rough: 0.7, at: [0, 0.13, 0], stretch: [0.95, 1.1, 1] });
   b.cyl(0.055, 0.075, 0.13, 12, { bone: 2, color: dark, metal: 0.5, at: [0, 0.05, -0.15], rot: [-1.25, 0, 0] });
   b.cyl(0.06, 0.06, 0.035, 12, { bone: 2, color: T.brass, metal: 0.9, at: [0, 0.03, -0.215], rot: [-1.25, 0, 0] });
-  for (const x of [-0.058, 0.058]) {
+  if (kind === 'marksman') {
+    // One long eye.
+    b.cyl(0.07, 0.06, 0.16, 16, { bone: 2, color: T.brass, metal: 0.9, at: [0, 0.155, -0.17], rot: [-Math.PI / 2, 0, 0] });
+    b.cyl(0.048, 0.048, 0.02, 16, { bone: 2, color: lens, glow: 0.7, rough: 0.2, at: [0, 0.155, -0.248], rot: [Math.PI / 2, 0, 0] });
+    b.cyl(0.19, 0.02, 0.34, 14, { bone: 2, color: coat2, layer: S.rock, scale: 0.2, at: [0, 0.35, 0.05], rot: [0.16, 0, 0] });
+  } else if (kind === 'stoker') {
+    // A furnace door for a face.
+    b.box(0.25, 0.27, 0.07, { bone: 2, color: 0x33363a, metal: 0.7, bevel: 0.03, at: [0, 0.13, -0.14] });
+    for (let k = 0; k < 4; k++) b.box(0.15, 0.014, 0.03, { bone: 2, color: lens, glow: 0.8, at: [0, 0.095 + k * 0.034, -0.17] });
+    for (const x of [-0.1, 0.1]) b.ball(0.014, { bone: 2, color: T.brass, metal: 0.9, at: [x, 0.23, -0.17], seg: 6, rings: 5 });
+  } else for (const x of [-0.058, 0.058]) {
     b.cyl(0.047, 0.047, 0.04, 14, { bone: 2, color: T.brass, metal: 0.9, at: [x, 0.155, -0.122], rot: [Math.PI / 2, 0, x * -4] });
-    b.cyl(0.036, 0.036, 0.046, 14, { bone: 2, color: 0xff9a3a, glow: 0.35, rough: 0.2, at: [x, 0.155, -0.124], rot: [Math.PI / 2, 0, x * -4] });
+    b.cyl(0.036, 0.036, 0.046, 14, { bone: 2, color: lens, glow: 0.35, rough: 0.2, at: [x, 0.155, -0.124], rot: [Math.PI / 2, 0, x * -4] });
   }
-  b.ball(0.165, { bone: 2, color: 0x434a3a, metal: 0.4, rough: 0.8, at: [0, 0.165, 0.005], to: Math.PI * 0.5, stretch: [1, 0.95, 1.1], seg: 16 });
-  b.cyl(0.215, 0.168, 0.05, 16, { bone: 2, color: 0x434a3a, metal: 0.4, rough: 0.8, at: [0, 0.155, 0.01], open: true });
-  b.box(0.03, 0.05, 0.3, { bone: 2, color: 0x59624c, metal: 0.4, at: [0, 0.325, 0.01], bevel: 0.01 });
+  if (kind !== 'marksman') b.ball(0.165, { bone: 2, color: helm, metal: 0.4, rough: 0.8, at: [0, 0.165, 0.005], to: Math.PI * 0.5, stretch: [1, 0.95, 1.1], seg: 16 });
+  if (kind !== 'marksman') b.cyl(0.215, 0.168, 0.05, 16, { bone: 2, color: helm, metal: 0.4, rough: 0.8, at: [0, 0.155, 0.01], open: true });
+  if (kind !== 'marksman') b.box(kind === 'bulwark' ? 0.06 : 0.03, kind === 'bulwark' ? 0.12 : 0.05, 0.3, { bone: 2, color: kind === 'hushman' ? 0x59624c : kind === 'bulwark' ? T.brass : helm, metal: 0.4, at: [0, 0.325, 0.01], bevel: 0.01 });
   // Arms.
   for (const [u, l] of [[3, 4], [5, 6]]) {
     b.cyl(0.058, 0.075, 0.3, 10, { bone: u, color: coat, layer: S.rock, scale: 0.2, at: [0, -0.15, 0] });
@@ -62,9 +101,19 @@ function hushmanGeo() {
   }
   // The gun is part of the right forearm: barrel, drum and a wooden stock.
   b.box(0.06, 0.34, 0.09, { bone: 6, color: 0x2c3033, metal: 0.7, bevel: 0.012, at: [0, -0.32, -0.08] });
-  b.cyl(0.02, 0.02, 0.34, 8, { bone: 6, color: 0x2c3033, metal: 0.8, at: [0, -0.62, -0.09] });
-  b.cyl(0.034, 0.034, 0.17, 8, { bone: 6, color: 0x3a3f42, metal: 0.8, at: [0, -0.55, -0.09] });
-  b.cyl(0.085, 0.085, 0.06, 14, { bone: 6, color: T.brass, metal: 0.8, at: [0, -0.32, 0.03], rot: [0, 0, Math.PI / 2] });
+  if (kind === 'marksman') {
+    b.cyl(0.018, 0.018, 0.78, 8, { bone: 6, color: 0x2c3033, metal: 0.8, at: [0, -0.84, -0.09] });
+    b.cyl(0.035, 0.035, 0.1, 10, { bone: 6, color: 0x3a3f42, metal: 0.8, at: [0, -1.2, -0.09] });
+    b.cyl(0.032, 0.032, 0.3, 10, { bone: 6, color: T.brass, metal: 0.8, at: [0, -0.42, -0.17] });
+  } else if (kind === 'stoker') {
+    b.cyl(0.05, 0.05, 0.36, 12, { bone: 6, color: 0x3a3f42, metal: 0.8, at: [0, -0.6, -0.09] });
+    b.cyl(0.085, 0.055, 0.14, 12, { bone: 6, color: T.copper, metal: 0.8, at: [0, -0.82, -0.09], open: true });
+    b.ball(0.032, { bone: 6, color: 0xff9a3a, glow: 1, at: [0, -0.82, -0.09], seg: 8, rings: 6 });
+  } else {
+    b.cyl(0.02, 0.02, 0.34, 8, { bone: 6, color: 0x2c3033, metal: 0.8, at: [0, -0.62, -0.09] });
+    b.cyl(0.034, 0.034, 0.17, 8, { bone: 6, color: 0x3a3f42, metal: 0.8, at: [0, -0.55, -0.09] });
+    b.cyl(0.085, 0.085, 0.06, 14, { bone: 6, color: T.brass, metal: 0.8, at: [0, -0.32, 0.03], rot: [0, 0, Math.PI / 2] });
+  }
   b.box(0.05, 0.24, 0.09, { bone: 6, layer: S.plank, color: 0x9a744c, bevel: 0.015, at: [0, -0.05, -0.1] });
   // Legs.
   for (const [u, l] of [[7, 8], [9, 10]]) {
@@ -76,7 +125,45 @@ function hushmanGeo() {
   }
   // Winding key.
   b.cyl(0.02, 0.02, 0.12, 8, { bone: 11, color: T.brass, metal: 0.9, at: [0, 0, 0.1], rot: [Math.PI / 2, 0, 0] });
-  for (const x of [-0.075, 0.075]) b.ring(0.062, 0.017, { bone: 11, color: T.brass, metal: 0.9, at: [x, 0, 0.17], seg: 14 });
+  for (const x of [-0.075, 0.075]) b.ring(0.062, 0.017, { bone: 11, color: T.brass, metal: 0.9, at: [x, 0, kind === 'stoker' ? 0.26 : 0.17], seg: 14 });
+  if (kind === 'bulwark') {
+    b.box(0.76, 1.36, 0.045, { bone: 12, color: 0x55616b, metal: 0.6, bevel: 0.02, shade: 0.25 });
+    for (const x of [-0.37, 0.37]) b.box(0.045, 1.36, 0.075, { bone: 12, color: 0x2f373e, metal: 0.7, at: [x, 0, 0] });
+    for (const y of [-0.66, 0.66]) b.box(0.78, 0.045, 0.075, { bone: 12, color: 0x2f373e, metal: 0.7, at: [0, y, 0] });
+    b.box(0.7, 0.2, 0.05, { bone: 12, layer: S.hazard, at: [0, -0.5, -0.004], scale: 0.5 });
+    b.box(0.42, 0.1, 0.055, { bone: 12, color: 0x8fd8ff, glow: 0.12, rough: 0.2, at: [0, 0.46, 0] });
+    b.ring(0.13, 0.022, { bone: 12, color: T.brass, metal: 0.9, at: [0, 0.02, -0.035], seg: 20 });
+    for (const x of [-0.3, 0.3]) for (const y of [-0.3, 0.05, 0.4]) b.ball(0.02, { bone: 12, color: T.brass, metal: 0.9, at: [x, y, -0.03], seg: 6, rings: 5 });
+  }
+  return b.build();
+}
+
+// The shield hangs from the hips on a bone of its own, so it can swing aside or be shot away.
+const BULWARK = [...HUSHMAN, [0, 0, 0, -0.46, null, null, 'fixed']];
+
+const DRONE = [
+  [-1, 0, 0.25, 0, [0.24, 0.13, 0.24], [0, 0, 0], ''],
+  [0, -0.4, 0.06, 0, null, null, 'fixed'],
+  [0, 0.4, 0.06, 0, null, null, 'fixed'],
+  [0, 0, -0.14, -0.06, null, null, 'fixed'],
+];
+
+function droneGeo() {
+  const b = new Builder(true);
+  b.ball(0.21, { bone: 0, color: 0x59636a, metal: 0.6, rough: 0.8, stretch: [1, 0.72, 1.1], seg: 18, rings: 12 });
+  b.ring(0.212, 0.018, { bone: 0, color: T.brass, metal: 0.9, rot: [Math.PI / 2, 0, 0], seg: 22 });
+  b.cyl(0.1, 0.1, 0.06, 16, { bone: 0, color: T.dark, metal: 0.7, at: [0, 0.01, -0.21], rot: [Math.PI / 2, 0, 0] });
+  b.ball(0.07, { bone: 0, color: 0x3ad4ff, glow: 0.8, rough: 0.15, at: [0, 0.01, -0.225] });
+  b.cyl(0.012, 0.012, 0.26, 6, { bone: 0, color: T.steel, metal: 0.8, at: [0.06, 0.24, 0.06] });
+  b.ball(0.02, { bone: 0, color: 0xff3a20, glow: 1, at: [0.06, 0.38, 0.06], seg: 8, rings: 6 });
+  for (const s of [-1, 1]) {
+    b.pipe([[s * 0.18, 0, 0], [s * 0.4, 0.02, 0]], 0.022, { bone: 0, color: T.steel, metal: 0.8 });
+    b.ring(0.2, 0.014, { bone: 0, color: T.brass, metal: 0.8, at: [s * 0.4, 0.06, 0], rot: [Math.PI / 2, 0, 0], seg: 22 });
+    b.cyl(0.03, 0.03, 0.09, 10, { bone: 0, color: T.dark, metal: 0.8, at: [s * 0.4, 0.03, 0] });
+    for (const a of [0, 1]) b.box(0.36, 0.008, 0.035, { bone: s < 0 ? 1 : 2, color: 0x9aa4a8, metal: 0.7, at: [0, 0.02, 0], rot: [0.2, (a * Math.PI) / 2, 0] });
+  }
+  b.box(0.09, 0.07, 0.16, { bone: 3, color: 0x2c3033, metal: 0.7, bevel: 0.012 });
+  for (const x of [-0.022, 0.022]) b.cyl(0.013, 0.013, 0.24, 8, { bone: 3, color: 0x3a3f42, metal: 0.9, at: [x, 0, -0.17], rot: [Math.PI / 2, 0, 0] });
   return b.build();
 }
 
@@ -178,12 +265,13 @@ function wardenGeo() {
   return b.build();
 }
 
-export const RIGS = { hushman: HUSHMAN, tick: TICK, warden: WARDEN };
+export const RIGS = { hushman: HUSHMAN, bulwark: BULWARK, marksman: HUSHMAN, stoker: HUSHMAN, drone: DRONE, tick: TICK, warden: WARDEN };
 const damp = (a, b, k) => a + (b - a) * k;
 
 export function createActors(scene, materials, fx) {
-  const geos = { hushman: hushmanGeo(), tick: tickGeo(), warden: wardenGeo() };
-  const pools = { hushman: [], tick: [], warden: [] };
+  const geos = { tick: tickGeo(), warden: wardenGeo(), drone: droneGeo() };
+  for (const kind of Object.keys(LOOKS)) geos[kind] = soldierGeo(kind);
+  const pools = Object.fromEntries(Object.keys(RIGS).map((k) => [k, []]));
   const live = new Map();
   let corpses = [];
   let maxCorpses = 6;
@@ -217,6 +305,8 @@ export function createActors(scene, materials, fx) {
     a.x = e.x; a.y = e.y; a.z = e.z; a.yaw = e.yaw; a.walk = e.walk;
     a.rig.forEach(([, x, y, z], i) => { a.bones[i].position.set(x, y, z); a.bones[i].rotation.set(0, 0, 0); a.bones[i].scale.setScalar(1); });
     a.root.rotation.set(0, 0, 0);
+    // A ragdoll places its own bones. Without this, a reused machine stays drawn where the last one fell.
+    a.root.matrixWorldAutoUpdate = true;
     a.mesh.visible = true;
     return a;
   }
@@ -257,6 +347,25 @@ export function createActors(scene, materials, fx) {
     if (e.state === 'drop') { B[7].rotation.x = 0.7; B[8].rotation.x = -1.1; B[9].rotation.x = 0.4; B[10].rotation.x = -0.9; }
     if (!asleep) a.key += dt * (2.5 + 5 * a.aim);
     B[11].rotation.z = Math.round(a.key * 4) / 4;
+    if (a.type === 'bulwark') {
+      const aside = e.shield > 0 ? Math.max(asleep, fl, e.state === 'aim' || e.state === 'fire' ? 1 : 0) : 1;
+      a.open = damp(a.open, aside, Math.min(1, dt * 9));
+      B[12].scale.setScalar(e.shield > 0 ? 1 : 0.0001);
+      B[12].position.set(-0.5 * a.open, 0.02 * s * go - 0.06 * a.open, -0.46 + 0.16 * a.open);
+      B[12].rotation.set(0.05 + 0.1 * fl, 0.85 * a.open, 0.03 * s * go);
+      if (e.shield > 0) { B[3].rotation.set(0.85, 0, -0.1 - 0.4 * a.open); B[4].rotation.set(0.55, 0, 0.2); }
+    }
+  }
+
+  function poseDrone(a, e, dt) {
+    const B = a.bones;
+    const hurt = e.state === 'flinch' ? 1 - Math.min(1, e.t / 0.42) : 0;
+    a.aim = damp(a.aim, Math.min(1, e.speed / 3), Math.min(1, dt * 5));
+    a.spin += dt * 48;
+    B[0].rotation.set(-0.28 * a.aim + 0.05 * Math.sin(a.t * 2.3) + hurt * 0.5, 0, 0.07 * Math.sin(a.t * 1.7) + hurt * Math.sin(a.t * 30) * 0.4);
+    B[1].rotation.y = a.spin;
+    B[2].rotation.y = -a.spin;
+    B[3].rotation.x = -0.12 - (e.state === 'fire' ? 0.05 * Math.sin(e.t * 45) : 0);
   }
 
   function poseTick(a, e) {
@@ -307,7 +416,23 @@ export function createActors(scene, materials, fx) {
   const world = (a, bone, x, y, z) => v.set(x, y, z).applyMatrix4(a.bones[bone].matrixWorld);
 
   function glowFor(a, e) {
-    if (e.type === 'hushman') {
+    if (e.type === 'drone') {
+      const p = world(a, 0, 0, 0.01, -0.3);
+      const k = e.glow;
+      fx.glow(p.x, p.y, p.z, 0.26 + 0.24 * k, 0.5 + 6 * k, 2.4 + 1.2 * k, 4 - 2.4 * k, 0.05);
+      if (Math.sin(a.t * 6) > 0.4) { const q = world(a, 0, 0.06, 0.38, 0.06); fx.glow(q.x, q.y, q.z, 0.12, 5, 0.6, 0.3, 0.02); }
+    } else if (e.type === 'marksman') {
+      if (e.state === 'dormant') return;
+      const p = world(a, 2, 0, 0.155, -0.27);
+      fx.glow(p.x, p.y, p.z, 0.18 + 0.4 * e.glow, 3 + 6 * e.glow, 0.3 + e.glow * (e.locked ? 4 : 0.5), 0.2 + (e.locked ? 3 : 0), 0.05);
+    } else if (e.type === 'stoker') {
+      if (e.state === 'dormant') return;
+      const p = world(a, 2, 0, 0.14, -0.2);
+      fx.glow(p.x, p.y, p.z, 0.3 + 0.2 * e.glow, 3.6 + 2 * e.glow, 1.3, 0.3, 0.05);
+      const q = world(a, 6, 0, -0.9, -0.09);
+      fx.glow(q.x, q.y, q.z, 0.14 + 0.25 * e.glow, 4, 2, 0.6, 0.03);
+      for (const x of [-0.12, 0.12]) { const r = world(a, 1, x, 0.38, 0.42); fx.glow(r.x, r.y, r.z, 0.2, 2.2, 0.8, 0.2, 0.02); }
+    } else if (e.type === 'hushman' || e.type === 'bulwark') {
       if (e.state === 'dormant') return;
       const k = e.glow;
       const p = world(a, 2, 0, 0.155, -0.17);
@@ -334,7 +459,7 @@ export function createActors(scene, materials, fx) {
     const k = Math.min(1, a.t / 0.55);
     const ease = k * k * (1.7 - 0.7 * k);
     a.root.rotation.set(a.fall * ease * 1.5, a.yaw, 0, 'YXZ');
-    a.root.position.y = a.ground + 0.1 * ease;
+    a.root.position.y = Math.max(a.floor, a.ground - 6 * a.t * a.t) + 0.1 * ease;
     const loose = Math.min(1, dt * 5);
     for (let i = 1; i < a.bones.length; i++) {
       const r = a.bones[i].rotation;
@@ -352,7 +477,9 @@ export function createActors(scene, materials, fx) {
     muzzle(id, out) {
       const a = live.get(id);
       if (!a) return null;
-      return a.type === 'warden' ? out.copy(world(a, 13, 0, -0.6, 0)) : out.copy(world(a, 6, 0, -0.82, -0.09));
+      if (a.type === 'warden') return out.copy(world(a, 13, 0, -0.6, 0));
+      if (a.type === 'drone') return out.copy(world(a, 3, 0, 0, -0.32));
+      return out.copy(world(a, 6, 0, a.type === 'marksman' ? -1.26 : a.type === 'stoker' ? -0.92 : -0.82, -0.09));
     },
     kill(ev, physics) {
       const a = live.get(ev.id);
@@ -361,6 +488,7 @@ export function createActors(scene, materials, fx) {
       a.t = 0;
       a.sink = 0;
       a.ground = a.root.position.y;
+      a.floor = Number.isFinite(a.floor) ? Math.min(a.floor, a.ground) : a.ground;
       a.fall = Math.sin(a.yaw) * ev.dx + Math.cos(a.yaw) * ev.dz > 0 ? 1 : -1;
       corpses.push(a);
       if (physics.ready) { a.physics = physics; a.body = physics.addRagdoll(a.rig, a.bones, ev); a.root.matrixWorldAutoUpdate = false; } else a.falling = true;
@@ -386,13 +514,14 @@ export function createActors(scene, materials, fx) {
         const show = visible(a.x, a.z);
         a.mesh.visible = show;
         if (!show) continue;
-        if (e.type === 'hushman') poseHushman(a, e, dt); else if (e.type === 'tick') poseTick(a, e); else poseWarden(a, e, dt);
+        if (e.type === 'warden') poseWarden(a, e, dt); else if (e.type === 'tick') poseTick(a, e); else if (e.type === 'drone') poseDrone(a, e, dt); else poseHushman(a, e, dt);
         a.root.position.set(a.x, a.y, a.z);
         a.root.rotation.set(0, a.yaw, 0);
         a.root.updateMatrixWorld(true);
         glowFor(a, e);
         const big = e.type === 'warden' ? 1.3 : e.type === 'tick' ? 0.55 : 0.6;
         const g = groundUnder(s.world, a.x, a.z, a.y + 0.2, 0.1);
+        a.floor = g;
         if (Number.isFinite(g)) fx.blob(a.x, g, a.z, big, 0.55 * Math.max(0, 1 - (a.y - g) / 2.5));
       }
       for (const [id, a] of live) if (!seen.has(id)) release(a);

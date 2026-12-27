@@ -2,7 +2,9 @@
 // Models stand on y = 0 and face south (+z), toward the way in.
 import * as THREE from 'three';
 import { LEVEL, PROPS, R, ROOMS, S, cellIndex, LIFT } from '../sim/level.js';
+import { ALL_PROPS } from '../sim/extras.js';
 import { Builder } from './builder.js';
+import { dress, posters } from './decor.js';
 
 export const TONE = {
   steel: 0x5d6468, dark: 0x2b2f33, olive: 0x5f6a45, rust: 0x7d4526, brass: 0xb58d45, cream: 0xcfc6a4,
@@ -168,6 +170,93 @@ const MODELS = {
     b.box(1.5, 0.8, 1.1, { at: [-0.2, 2.15, 0], rot: [0.1, -0.2, 0.14], layer: S.rock, scale: 0.5, bevel: 0.08 });
     for (let k = 0; k < 5; k++) b.pipe([[-1 + k * 0.45, 0.8, 0], [-1 + k * 0.5, 2.3 + r() * 0.5, 0.2 - r() * 0.4]], 0.018, { color: T.rust, seg: 5 });
   },
+  bunk(b) {
+    for (const x of [-0.96, 0.96]) for (const z of [-0.4, 0.4]) b.cyl(0.028, 0.028, 1.9, 8, { at: [x, 0.95, z], color: T.blue, metal: 0.5 });
+    for (const y of [0.42, 1.3]) {
+      b.box(1.92, 0.05, 0.82, { at: [0, y, 0], color: T.blue, metal: 0.5 });
+      b.box(1.84, 0.14, 0.76, { at: [0, y + 0.09, 0], color: 0x9a927a, layer: S.rock, scale: 0.2, bevel: 0.05 });
+      b.box(0.36, 0.1, 0.56, { at: [-0.7, y + 0.2, 0], color: T.cream, layer: S.rock, scale: 0.2, bevel: 0.04 });
+      b.box(1.0, 0.05, 0.8, { at: [0.4, y + 0.18, 0], color: y < 1 ? 0x5a3a30 : T.olive, layer: S.rock, scale: 0.2, bevel: 0.02 });
+    }
+    for (const y of [0.7, 0.95, 1.2]) b.pipe([[0.96, y, -0.38], [0.96, y, 0.38]], 0.018, { color: T.blue, metal: 0.5, seg: 6 });
+    b.box(0.5, 0.22, 0.36, { at: [-0.3, 0.12, 0.12], color: 0x3f4a38, bevel: 0.02 });
+  },
+  table(b) {
+    b.box(1.8, 0.05, 1.0, { at: [0, 0.755, 0], layer: S.plank, color: 0xb79b74 });
+    for (const x of [-0.82, 0.82]) for (const z of [-0.42, 0.42]) b.box(0.06, 0.74, 0.06, { at: [x, 0.37, z], layer: S.plank, color: 0x9a815c });
+    // Somebody left in the middle of supper and a game of cards.
+    for (const [x, z] of [[-0.55, -0.15], [0.5, 0.2]]) { b.cyl(0.12, 0.09, 0.025, 16, { at: [x, 0.79, z], color: 0x8b949a, metal: 0.7 }); b.cyl(0.045, 0.04, 0.09, 12, { at: [x + 0.22, 0.825, z - 0.05], color: T.cream }); }
+    const r = seeded(17);
+    for (let k = 0; k < 9; k++) b.box(0.06, 0.003, 0.09, { at: [-0.12 + r() * 0.42, 0.783 + k * 0.001, -0.25 + r() * 0.4], rot: [0, r() * 3, 0], color: k % 3 ? 0xe5dcc0 : T.red });
+    b.cyl(0.035, 0.04, 0.24, 10, { at: [0.12, 0.9, -0.36], color: 0x3a5a3a, rough: 0.2 });
+    b.cyl(0.013, 0.02, 0.1, 8, { at: [0.12, 1.06, -0.36], color: 0x3a5a3a, rough: 0.2 });
+  },
+  cylinders(b) {
+    [[-0.3, T.olive, 1.4], [0, 0x3c6a8a, 1.3], [0.3, 0x8a7f63, 1.42]].forEach(([x, color, h]) => {
+      b.cyl(0.135, 0.135, h - 0.25, 16, { at: [x, (h - 0.25) / 2, 0], color, metal: 0.45, shade: 0.3 });
+      b.ball(0.135, { at: [x, h - 0.25, 0], color, metal: 0.45, seg: 16, to: Math.PI / 2, stretch: [1, 0.8, 1] });
+      b.cyl(0.03, 0.03, 0.1, 8, { at: [x, h - 0.1, 0], color: T.brass, metal: 0.9 });
+      b.ring(0.045, 0.01, { at: [x, h - 0.04, 0], rot: [Math.PI / 2, 0, 0], color: T.red, metal: 0.4, seg: 12 });
+    });
+    for (const y of [0.5, 1.0]) b.pipe([[-0.46, y, 0.15], [0.46, y, 0.15]], 0.014, { color: T.dark, metal: 0.7, seg: 6 });
+    b.box(1.0, 0.06, 0.42, { at: [0, 0.03, 0], color: T.dark, metal: 0.5 });
+  },
+  spool(b) {
+    for (const y of [0.05, 0.9]) { b.cyl(0.5, 0.5, 0.09, 22, { at: [0, y, 0], layer: S.plank, color: 0xc0a078 }); b.ring(0.48, 0.016, { at: [0, y + 0.03, 0], rot: [Math.PI / 2, 0, 0], color: T.dark, metal: 0.6, seg: 22 }); }
+    for (let k = 0; k < 7; k++) b.ring(0.3, 0.055, { at: [0, 0.17 + k * 0.1, 0], rot: [Math.PI / 2, 0, k], color: k % 2 ? T.black : 0x22262a, seg: 18 });
+    b.cyl(0.07, 0.07, 0.02, 12, { at: [0, 0.955, 0], color: T.dark, metal: 0.6 });
+  },
+  trolley(b) {
+    for (const y of [0.24, 0.72]) b.box(1.16, 0.035, 0.74, { at: [0, y, 0], color: T.steel, metal: 0.6 });
+    for (const x of [-0.56, 0.56]) for (const z of [-0.35, 0.35]) { b.cyl(0.016, 0.016, 0.82, 6, { at: [x, 0.5, z], color: T.steel, metal: 0.7 }); b.cyl(0.06, 0.06, 0.03, 12, { at: [x, 0.06, z], rot: [Math.PI / 2, 0, 0], color: T.black }); }
+    b.pipe([[0.58, 0.9, -0.35], [0.64, 0.95, -0.3], [0.64, 0.95, 0.3], [0.58, 0.9, 0.35]], 0.016, { color: T.steel, metal: 0.7, seg: 6 });
+    b.box(0.42, 0.2, 0.3, { at: [-0.26, 0.84, 0.05], color: T.red, metal: 0.4, bevel: 0.02 });
+    b.pipe([[-0.38, 0.95, 0.05], [-0.34, 1.0, 0.05], [-0.18, 1.0, 0.05], [-0.14, 0.95, 0.05]], 0.01, { color: T.dark, metal: 0.7, seg: 6 });
+    b.pipe([[0.12, 0.75, -0.16], [0.42, 0.75, 0.14]], 0.014, { color: 0x9aa4aa, metal: 0.9, seg: 6 });
+    b.ring(0.1, 0.035, { at: [0.2, 0.78, 0.2], rot: [Math.PI / 2, 0, 0], color: 0x9a6a3a, seg: 16 });
+    b.box(0.6, 0.24, 0.4, { at: [0.1, 0.38, 0], layer: S.plank, color: 0xb09a78 });
+  },
+  boiler(b) {
+    b.cyl(0.62, 0.62, 0.12, 22, { at: [0, 0.06, 0], color: T.dark, metal: 0.5 });
+    b.cyl(0.56, 0.56, 1.7, 24, { at: [0, 0.97, 0], color: 0x6a4a34, metal: 0.5, shade: 0.3 });
+    b.ball(0.56, { at: [0, 1.82, 0], color: 0x6a4a34, metal: 0.5, seg: 24, to: Math.PI / 2, stretch: [1, 0.55, 1] });
+    for (const y of [0.4, 1.0, 1.6]) b.ring(0.565, 0.026, { at: [0, y, 0], rot: [Math.PI / 2, 0, 0], color: T.brass, metal: 0.8, seg: 26 });
+    b.box(0.46, 0.36, 0.08, { at: [0, 0.68, 0.56], color: T.dark, metal: 0.7, bevel: 0.03 });
+    for (let k = 0; k < 5; k++) b.box(0.3, 0.022, 0.03, { at: [0, 0.58 + k * 0.05, 0.6], color: 0xff8a2a, glow: 0.7 });
+    for (const x of [-0.17, 0.17]) { b.cyl(0.09, 0.09, 0.05, 18, { at: [x, 1.32, 0.56], rot: [Math.PI / 2, 0, 0], color: T.brass, metal: 0.9 }); b.cyl(0.075, 0.075, 0.056, 18, { at: [x, 1.32, 0.56], rot: [Math.PI / 2, 0, 0], color: T.cream, glow: 0.05 }); b.box(0.008, 0.06, 0.06, { at: [x + 0.01, 1.34, 0.565], rot: [0, 0, x * 5], color: T.red }); }
+    b.pipe([[0, 2.05, 0], [0, 2.32, 0], [-0.5, 2.32, 0]], 0.08, { color: T.copper, metal: 0.8, seg: 12 });
+    b.ring(0.1, 0.016, { at: [0.5, 1.0, 0.34], rot: [0, 0.9, 0], color: T.red, metal: 0.4, seg: 14 });
+  },
+  rack(b) {
+    // Radio rack: valves, dials and a patch board that nobody unplugged.
+    b.box(1.06, 1.96, 0.62, { at: [0, 0.98, -0.02], color: 0x39434a, metal: 0.5, bevel: 0.02, shade: 0.25 });
+    for (let k = 0; k < 4; k++) b.box(0.94, 0.4, 0.03, { at: [0, 0.32 + k * 0.45, 0.3], color: k % 2 ? 0x4d5a60 : 0x58656a, metal: 0.4, bevel: 0.01 });
+    const r = seeded(29);
+    for (let k = 0; k < 14; k++) b.box(0.03, 0.03, 0.02, { at: [-0.4 + (k % 7) * 0.13, 0.72 + Math.floor(k / 7) * 0.09, 0.32], color: [0xff5a3a, 0xffc14a, 0x6dffb0, 0x5ad4ff][Math.floor(r() * 4)], glow: r() > 0.4 ? 0.7 : 0.05 });
+    for (const x of [-0.27, 0.27]) { b.cyl(0.12, 0.12, 0.03, 20, { at: [x, 1.22, 0.32], rot: [Math.PI / 2, 0, 0], color: T.brass, metal: 0.8 }); b.cyl(0.1, 0.1, 0.036, 20, { at: [x, 1.22, 0.32], rot: [Math.PI / 2, 0, 0], color: 0xffd9a0, glow: 0.18 }); b.box(0.006, 0.08, 0.04, { at: [x + 0.015, 1.24, 0.323], rot: [0, 0, -0.5], color: T.black }); }
+    for (let k = 0; k < 5; k++) { b.cyl(0.032, 0.036, 0.12, 10, { at: [-0.32 + k * 0.16, 1.66, 0.36], color: 0xffa24a, glow: 0.4, rough: 0.2 }); b.cyl(0.036, 0.036, 0.03, 10, { at: [-0.32 + k * 0.16, 1.59, 0.36], color: T.dark }); }
+    for (const [x0, x1, c] of [[-0.35, 0.1, T.red], [-0.15, 0.35, T.black], [0.0, 0.25, 0xc99a2c]]) b.pipe([[x0, 0.42, 0.33], [(x0 + x1) / 2, 0.24, 0.42], [x1, 0.4, 0.33]], 0.011, { color: c, seg: 5 });
+  },
+  medpoint(b) {
+    b.box(0.84, 1.1, 0.24, { at: [0, 1.2, 0], color: 0xd8d2bc, metal: 0.1, bevel: 0.03 });
+    b.box(0.76, 1.0, 0.03, { at: [0, 1.2, 0.12], color: 0xc4bda4, bevel: 0.012 });
+    b.box(0.36, 0.1, 0.02, { at: [0, 1.42, 0.145], color: 0x2fae5a, glow: 0.5 });
+    b.box(0.1, 0.36, 0.02, { at: [0, 1.42, 0.145], color: 0x2fae5a, glow: 0.5 });
+    b.box(0.6, 0.03, 0.12, { at: [0, 0.86, 0.17], color: T.steel, metal: 0.7 });
+    for (const [x, c] of [[-0.2, 0x7a4a2a], [-0.08, 0x3a6a8a], [0.05, T.cream]]) b.cyl(0.032, 0.032, 0.11, 10, { at: [x, 0.93, 0.17], color: c, rough: 0.3 });
+    b.ball(0.045, { at: [0.2, 0.915, 0.17], color: 0xf0ebe0, seg: 10, rings: 8 });
+    b.box(0.5, 0.62, 0.14, { at: [0, 0.31, -0.02], color: T.steel, metal: 0.5 });
+  },
+  ammopoint(b) {
+    b.box(1.08, 1.4, 0.44, { at: [0, 0.72, -0.02], color: 0x4a5336, metal: 0.4, bevel: 0.02, shade: 0.3 });
+    b.box(0.94, 0.5, 0.05, { at: [0, 1.06, 0.2], color: 0x23271c, metal: 0.3 });
+    // Magazines stand in the open shelf and belts hang below.
+    for (let k = 0; k < 7; k++) b.box(0.05, 0.26, 0.05, { at: [-0.36 + k * 0.12, 0.98, 0.23], rot: [0.06, 0, 0], color: 0x2c3033, metal: 0.7, bevel: 0.006 });
+    for (let k = 0; k < 9; k++) b.cyl(0.014, 0.014, 0.08, 8, { at: [-0.4 + k * 0.1, 1.17, 0.25], color: T.brass, metal: 0.9 });
+    b.box(0.9, 0.5, 0.03, { at: [0, 0.42, 0.205], color: 0x5f6a45, metal: 0.4, bevel: 0.01 });
+    for (let k = 0; k < 3; k++) { b.cyl(0.03, 0.03, 0.18, 10, { at: [-0.16 + k * 0.16, 0.44, 0.225], color: 0xffc14a, glow: 0.45 }); b.cyl(0.03, 0.006, 0.07, 10, { at: [-0.16 + k * 0.16, 0.565, 0.225], color: 0xffc14a, glow: 0.45 }); }
+    b.box(1.1, 0.05, 0.48, { at: [0, 1.44, -0.01], layer: S.hazard, scale: 0.5 });
+  },
   column(b) {
     // The transmitter: a stack of ceramic rings around a lit core, floor to roof.
     b.cyl(3.0, 2.6, 0.6, 32, { at: [0, 0.3, 0], layer: S.hazard });
@@ -185,7 +274,7 @@ const MODELS = {
   },
 };
 
-const INSTANCED = new Set(['crate', 'bigcrate', 'barrel', 'barrier', 'relay', 'slab']);
+const INSTANCED = new Set(['crate', 'bigcrate', 'barrel', 'barrier', 'relay', 'slab', 'spool']);
 
 function signAtlas() {
   const words = ['VARNHOLT', 'GUARD POST', 'GENERATOR', 'STORES', 'ARMOURY', 'QUIET ROOM', 'LABORATORY', 'BROADCAST', 'LIFT', 'NO LIGHTS', '01', '02', '03', '04', '05', 'IT CAN HEAR YOU'];
@@ -332,7 +421,7 @@ function decorate(add) {
   b.pipe([[4.8, -0.4, -88], [4.8, -0.4, -100]], 0.06, { color: T.copper, metal: 0.7 });
   // A reel-to-reel recorder, still turning.
   b.box(0.8, 1.7, 0.5, { at: [4.68, -2.15, -92.2], rot: [0, -Math.PI / 2, 0], color: 0x4a5251, metal: 0.4 });
-  for (const y of [-1.65, -2.2]) b.cyl(0.2, 0.2, 0.05, 20, { at: [4.4, y, -92.2], rot: [0, 0, Math.PI / 2], color: T.brass, metal: 0.8 });
+  for (const y of [-1.65, -2.2]) b.cyl(0.04, 0.04, 0.06, 12, { at: [4.4, y, -92.2], rot: [0, 0, Math.PI / 2], color: T.dark, metal: 0.8 });
   b = on('lab');
   for (const n of [103, 109, 115]) b.box(21, 0.24, 0.3, { at: [2.5, 0.28, -n], color: T.steel, metal: 0.5 });
   b.pipe([[-7.7, 0.1, -101], [-7.7, 0.1, -119.7], [12.7, 0.1, -119.7]], 0.09, { color: T.copper, metal: 0.7 });
@@ -393,15 +482,16 @@ function decorate(add) {
 export function buildProps(materials) {
   const add = ROOMS.map(() => new Builder());
   decorate(add);
+  dress(add);
   const instanced = {};
   const groups = {};
   const place = (p) => {
     const room = LEVEL.room[cellIndex(p.x, -p.z)];
-    add[room].at(p.x, p.y, p.z, p.turn ? (p.x > 2.5 ? -Math.PI / 2 : Math.PI / 2) : 0);
+    add[room].at(p.x, p.y, p.z, p.face !== undefined ? (p.face * Math.PI) / 2 : p.turn ? (p.x > 2.5 ? -Math.PI / 2 : Math.PI / 2) : 0);
     MODELS[p.kind](add[room], p);
     add[room].at();
   };
-  LEVEL.props.forEach((p, index) => {
+  ALL_PROPS.forEach((p, index) => {
     if (p.kind === 'columnside') return;
     if (INSTANCED.has(p.kind)) (groups[p.kind] ??= []).push({ p, index });
     else place(p);
@@ -481,6 +571,8 @@ export function buildProps(materials) {
     m.position.z += [0.02, 0, -0.02, 0][face];
     signs[R[room]].push(m);
   }
+
+  posters(signs);
 
   return {
     statics, instanced, doors, signs,

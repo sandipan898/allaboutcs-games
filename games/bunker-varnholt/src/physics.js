@@ -105,7 +105,7 @@ export function createPhysics() {
         bodies.push(body);
         if (parent < 0 || !bodies[parent]) return;
         // A shot to the head knocks it clean off. Explosions take arms and legs too.
-        const off = (hit.part === 'head' && i === 2 && hit.kind === 'hushman') || (blast && !big && i > 1 && Math.random() < 0.4);
+        const off = (hit.part === 'head' && i === 2 && rig.length > 10 && !big) || (blast && !big && i > 1 && Math.random() < 0.4);
         if (off) { body.setLinvel({ x: hit.dx * 3 * hit.force, y: 3.2 + Math.random() * 1.5, z: hit.dz * 3 * hit.force }, true); return; }
         const a = { x, y, z };
         const b = { x: 0, y: 0, z: 0 };
