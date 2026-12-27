@@ -1,0 +1,13 @@
+{
+  "slug": "bunker-varnholt",
+  "title": "Bunker Varnholt",
+  "tagline": "A sealed mountain station just started counting. Go in, shoot the clockwork, stop the voice.",
+  "tags": ["Shooter", "3D", "Story"],
+  "controls": ["Keyboard", "Mouse", "Touch", "Gamepad"],
+  "accent": ["#ff9a3d", "#36c7ff"],
+  "cover": "cover.jpg",
+  "status": "live",
+  "build": "npm ci && npm run build",
+  "outDir": "dist",
+  "added": "2026-12-25"
+}

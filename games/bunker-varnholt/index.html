@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#07090a" />
+  <title>Bunker Varnholt — Free 3D Bunker Shooter in Your Browser</title>
+  <meta name="description" content="A sealed mountain station just started counting. Fight clockwork guards through a dark bunker, find out who is really on the radio, and get out. A free 3D shooter for phone and desktop, no download." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Bunker Varnholt — Free 3D Bunker Shooter" />
+  <meta property="og:description" content="A sealed mountain station just started counting. Go in, shoot the clockwork, stop the voice." />
+  <meta name="twitter:card" content="summary" />
+  <link vite-ignore rel="icon" href="../shared/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body class="menu">
+  <canvas id="game" aria-label="Bunker Varnholt, a first-person view"></canvas>
+  <div id="lowfx" aria-hidden="true"></div>
+
+  <div id="hud" aria-hidden="true">
+    <div id="scope"></div>
+    <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+    <div id="hit"></div>
+    <div id="arcs"></div>
+    <div id="marker"><span></span><small></small></div>
+    <div id="top">
+      <div id="objective"></div>
+      <div id="boss"><label>The Warden</label><div class="bar"><i></i></div></div>
+    </div>
+    <div id="clock"></div>
+    <div id="toast"></div>
+    <div id="use"><span></span><div class="bar"><i></i></div></div>
+    <div id="radio"><b></b><span></span></div>
+    <div id="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></svg><div class="bar"><i></i></div><b></b></div>
+    <button id="ammo" type="button" tabindex="-1"><span id="slots"></span><b></b><small></small><em></em></button>
+  </div>
+
+  <div id="touch" aria-hidden="true">
+    <div id="stick"><i></i></div>
+    <button id="tFire" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6M12 17v6M1 12h6M17 12h6"/></svg></button>
+    <button id="tAds" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.4"/></svg></button>
+    <button id="tNade" type="button"><svg viewBox="0 0 24 24"><circle cx="11" cy="14.5" r="6.5"/><path d="M11 8V5h4l3 3"/></svg><b></b></button>
+    <button id="tJump" type="button"><svg viewBox="0 0 24 24"><path d="M5 14l7-7 7 7M5 20l7-7 7 7"/></svg></button>
+    <button id="tSwap" type="button"><svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></button>
+  </div>
+  <button id="btnPause" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+
+  <div id="screens">
+    <section data-screen="load"><h1>Bunker <br>Varnholt</h1><p id="loadText">Finding the light switch…</p><div class="bar"><i id="loadBar"></i></div></section>
+
+    <section data-screen="menu">
+      <a class="back" vite-ignore href="../">&larr; All games</a>
+      <h1>Bunker <br>Varnholt</h1>
+      <p class="lead">A sealed mountain station just started counting. You are the only one close enough to stop it.</p>
+      <div id="diffs" role="radiogroup" aria-label="Difficulty"></div>
+      <button class="go" data-do="start" type="button">Go in</button>
+      <button class="ghost" data-do="continue" type="button" hidden>Continue</button>
+      <p id="records" class="dim"></p>
+      <div class="row"><button class="link" data-do="settings" type="button">Settings</button><button class="link" data-do="help" type="button">Controls</button><button class="link" data-do="tapes" type="button">Tapes</button></div>
+    </section>
+
+    <section data-screen="pause">
+      <h2>Paused</h2>
+      <p id="pauseGoal" class="lead"></p>
+      <button class="go" data-do="resume" type="button">Resume</button>
+      <button class="ghost" data-do="retry" type="button">Restart from checkpoint</button>
+      <div class="row"><button class="link" data-do="settings" type="button">Settings</button><button class="link" data-do="help" type="button">Controls</button><button class="link" data-do="quit" type="button">Quit to menu</button></div>
+    </section>
+
+    <section data-screen="dead">
+      <h2 id="deadTitle"></h2>
+      <p id="deadText" class="lead"></p>
+      <button class="go" data-do="retry" type="button">Try again</button>
+      <button class="link" data-do="quit" type="button">Quit to menu</button>
+    </section>
+
+    <section data-screen="settings">
+      <h2>Settings</h2>
+      <div id="settings"></div>
+      <button class="go" data-do="back" type="button">Done</button>
+    </section>
+
+    <section data-screen="help">
+      <h2>Controls</h2>
+      <div id="help"></div>
+      <button class="go" data-do="back" type="button">Done</button>
+      <a class="link" href="licenses.txt" target="_blank" rel="noopener">Open source licences</a>
+    </section>
+
+    <section data-screen="tapes">
+      <h2>Tapes</h2>
+      <div id="tapes"></div>
+      <button class="go" data-do="back" type="button">Done</button>
+    </section>
+
+    <section data-screen="won">
+      <p class="eyebrow">Mission complete</p>
+      <h1>You got out</h1>
+      <div id="result"></div>
+      <button class="go" data-do="again" type="button">Play again</button>
+      <div class="row"><button class="link" data-do="tapes" type="button">Tapes</button><a class="link" vite-ignore href="../">More games</a></div>
+    </section>
+
+    <section data-screen="sorry">
+      <h2>This device can't draw the bunker</h2>
+      <p id="sorryText" class="lead"></p>
+      <a class="go" vite-ignore href="../">Play another game</a>
+    </section>
+  </div>
+  <div id="fade"></div>
+  <pre id="stats" hidden></pre>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
