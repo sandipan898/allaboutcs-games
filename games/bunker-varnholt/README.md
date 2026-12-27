@@ -4,7 +4,7 @@ A short, story-led 3D shooter: one mission, about seven minutes, in the spirit o
 
 - `src/sim/`: the rules (level, movement, enemies, mission script). They run at 60 steps a second with no browser code, and `scripts/check-bunker-varnholt.mjs` plays the whole mission through them in Node.
 - `src/sim/extras.js`: people to rescue, supply points, extra guns and furniture. They are lit by light probes, so they can move without a new bake.
-- `src/render/`: everything drawn, with three quality levels in `tiers.js`.
+- `src/render/`: everything drawn, with four quality levels in `tiers.js`. `materials.js` is the shader for every surface, `reflect.js` takes the live picture of the room and the mirror image in wet floors, and `post.js` adds lit mist, contact shadows, motion blur, bloom and the ACES tone curve.
 - `src/audio.js`: every sound, made in the browser. Radio lines are spoken by the device's own English voices; without one they become a murmur, and the subtitles carry the words.
 - `src/ambience.js`: the slow chords and tunnel air that play from the menu to the end, also while paused.
 - `src/physics.js`: falling machines, crates and debris. The rules never depend on it, so the game still plays if it fails to load.
@@ -21,7 +21,7 @@ A short, story-led 3D shooter: one mission, about seven minutes, in the spirit o
 
 | Option | Effect |
 | --- | --- |
-| `?quality=low`, `medium` or `high` | Fixes the quality level |
+| `?quality=low`, `medium`, `high` or `ultra` | Fixes the quality level |
 | `?fps=1` (or F3) | Shows frame rate and quality level |
 | `?debug=1` | Exposes `window.__varnholt` for testing |
 
