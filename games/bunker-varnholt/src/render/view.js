@@ -16,8 +16,10 @@ import { createMoving } from './decor.js';
 import { createEffects } from './effects.js';
 import { createViewmodel } from './viewmodel.js';
 import { createEnding } from './ending.js';
+import { createLitter } from './litter.js';
 import { createPost } from './post.js';
-import { Builder } from './builder.js';
+import { createReflections } from './reflect.js';
+import { Builder, setDetail } from './builder.js';
 
 const N = ROOMS.length;
 const col = (hex) => new THREE.Color(hex);
@@ -26,9 +28,13 @@ const col = (hex) => new THREE.Color(hex);
 const MAINS = { quiet: 0xbfe6d2, lab: 0xcff2e2, armoury: 0xffe2b0, core: 0xb8d8ff, service: 0xffd9a0, lift: 0xffe9c8 };
 const PAINTS = { tunnel: 0x5c6a4a, guard: 0x5a6b4c, landing: 0x5f5436, generator: 0x6b5a2e, stores: 0x35586a, armoury: 0x6b2f22, quiet: 0x3f6b5f, lab: 0x3f7468, descent: 0x6b3a22, core: 0x32414a, service: 0x5a4a34, lift: 0x5a5a4a };
 
-export async function createView(canvas, gl, progress = () => {}) {
+// `fine` builds every model with rounder curves and chamfered edges.
+export async function createView(canvas, gl, progress = () => {}, fine = false) {
+  setDetail(fine);
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // The torch's shadows are drawn once a frame, not again for every reflection.
+  renderer.shadowMap.autoUpdate = false;
   renderer.info.autoReset = false;
   // Asking for shader logs makes the page wait for each compile.
   renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
@@ -49,6 +55,7 @@ export async function createView(canvas, gl, progress = () => {}) {
   shared.uScale.value.fromArray(lightInfo.scale);
   shared.uProbe.value.set(atlas.probes.px, atlas.probes.py, 1 / lightInfo.width, 1 / lightInfo.height);
   shared.uRoomMap.value = roomMap();
+  shared.uNoise.value = painter.noise();
   ROOMS.forEach((name, i) => shared.uPaint.value[i].set(PAINTS[name] || 0x555555));
 
   const rooms = buildRooms(materials.world);
@@ -61,13 +68,16 @@ export async function createView(canvas, gl, progress = () => {}) {
   });
   for (const m of Object.values(props.instanced)) scene.add(m);
   for (const m of Object.values(props.doors)) scene.add(m);
+  const litter = createLitter(materials.things);
+  scene.add(litter.group);
   const fx = createEffects(scene, materials);
   const actors = createActors(scene, materials, fx);
   const people = createPeople(scene, materials, fx);
   const moving = createMoving(scene, materials);
   const gun = createViewmodel(materials);
   camera.add(gun.group);
-  const post = createPost(renderer);
+  const post = createPost(renderer, shared);
+  const reflections = createReflections(renderer, scene, shared);
   const ending = createEnding();
 
   // Pickups and grenades.
@@ -122,7 +132,7 @@ export async function createView(canvas, gl, progress = () => {}) {
   let trauma = 0;
   let hurt = 0;
   let jam = 0;
-  const near = LEVEL.lamps.map((l) => ({ l, d: 0 }));
+  const near = LEVEL.lamps.map((l) => ({ l, d: 0, k: 0 }));
   let nearT = 0;
   let chosen = [];
   const tmp = new THREE.Vector3();
@@ -183,20 +193,78 @@ export async function createView(canvas, gl, progress = () => {}) {
         q.d = vis[q.l.room] && lit > 0.02 ? (lit * ahead) / (3 + d2) : 0;
       }
       near.sort((a, b) => b.d - a.d);
-      chosen = near.slice(0, 6).map((q) => q.l);
+      const next = near.slice(0, 6);
+      for (const q of next) if (!chosen.includes(q)) q.k = 0;
+      chosen = next;
     }
-    chosen.forEach((l, i) => {
-      tmp.set(l.x, l.y, l.z).applyMatrix4(camera.matrixWorldInverse);
-      shared.uNear.value[i].set(tmp.x, tmp.y, tmp.z, l.room);
-      const c = shared.uLamp.value[l.group * N + l.room];
-      shared.uNearCol.value[i].copy(c).multiplyScalar(l.power * 0.9);
+    // A lamp that has just come close enough fades in.
+    chosen.forEach((q, i) => {
+      const { l } = q;
+      q.k = dt ? Math.min(1, q.k + dt * 4) : 1;
+      shared.uNearCol.value[i].copy(shared.uLamp.value[l.group * N + l.room]).multiplyScalar(l.power * 0.9 * q.k);
+      post.air.uLampAt.value[i].set(l.x, l.y, l.z, l.room + l.group * 0.25);
     });
+  }
+
+  // The shader wants the lamps as seen from the camera that is drawing.
+  function placeLamps(cam) {
+    chosen.forEach(({ l }, i) => {
+      tmp.set(l.x, l.y, l.z).applyMatrix4(cam.matrixWorldInverse);
+      shared.uNear.value[i].set(tmp.x, tmp.y, tmp.z, l.room);
+    });
+  }
+
+  let fresh = true; // the player has just appeared, so nothing from the last frame holds
+  const lastPv = new THREE.Matrix4();
+  const lastAt = new THREE.Vector3();
+
+  function lightTheAir(dt) {
+    const a = post.air;
+    const u = post.uniforms;
+    a.uCamera.value.copy(camera.matrixWorld);
+    a.uMist.value = shared.uFog.value.w;
+    a.uTorchAt.value.setFromMatrixPosition(torch.matrixWorld);
+    a.uTorchDir.value.setFromMatrixPosition(torch.target.matrixWorld).sub(a.uTorchAt.value).normalize();
+    a.uTorchCol.value.set(torch.color.r, torch.color.g, torch.color.b).multiplyScalar(torch.intensity);
+    a.uCone.value.set(Math.cos(torch.angle), Math.cos(torch.angle * (1 - torch.penumbra)));
+    a.uShadow.value = torch.shadow.map?.depthTexture || null;
+    a.uShadowMat.value = torch.shadow.matrix;
+    a.uShadowOn.value = a.uShadow.value ? 1 : 0;
+    fx.flash.forEach((l, i) => { a.uFlashAt.value[i].set(l.position.x, l.position.y, l.position.z, l.intensity); a.uFlashCol.value[i].copy(l.color); });
+    u.uAirK.value = 1;
+    pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    // The shutter stays open for about a 125th of a second, however slow the frame was.
+    const still = fresh || dt <= 0 || !view.blur || lastAt.distanceToSquared(camera.position) > 1;
+    u.uBlur.value = still ? 0 : Math.min(1, 0.008 / dt);
+    u.uBack.value.multiplyMatrices(lastPv, camera.matrixWorld);
+    lastPv.copy(pv);
+    lastAt.copy(camera.position);
+  }
+
+  function reflect(room, dt) {
+    if (!tier.env && !tier.mirror) return;
+    const held = gun.group.visible;
+    const power = torch.intensity;
+    gun.group.visible = false;
+    fx.dust.visible = litter.group.visible = false;
+    torch.intensity = 0;
+    reflections.draw(camera, room, dt, (cam) => {
+      // The torch shows in the floor, but not in the picture of the room: that is
+      // shared by everything around the player, wherever the torch points.
+      if (cam.parent === null) torch.intensity = power;
+      cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+      placeLamps(cam);
+    }, fresh);
+    torch.intensity = power;
+    gun.group.visible = held;
+    fx.dust.visible = litter.group.visible = true;
   }
 
   function show(what, from, t) {
     renderer.setRenderTarget(tier.post ? post.target : null);
     renderer.setClearColor(0x000000, 1);
     renderer.clear();
+    renderer.shadowMap.needsUpdate = true;
     renderer.render(what, from);
     if (!tier.post) return;
     const u = post.uniforms;
@@ -204,7 +272,7 @@ export async function createView(canvas, gl, progress = () => {}) {
     u.uHurt.value = hurt;
     u.uJam.value = jam;
     u.uExposure.value = 1.7; // three's own curve on Low also divides by 0.6
-    post.render();
+    post.render(from);
   }
 
   const visibleAt = (x, z) => inGrid(x, z) && vis[LEVEL.room[cellAt(x, z)]] === 1;
@@ -215,6 +283,7 @@ export async function createView(canvas, gl, progress = () => {}) {
     get scale() { return scale; },
     get size() { return size; },
     levelMeshes: rooms,
+    blur: true,
     setTier(id) {
       tier = TIERS[id];
       const old = surfaces;
@@ -236,6 +305,7 @@ export async function createView(canvas, gl, progress = () => {}) {
       fx.setTier(tier);
       ending.setTier(tier);
       actors.setTier(tier);
+      litter.setTier(tier);
       view.resize();
     },
     setScale(k) { scale = k; view.resize(); },
@@ -252,6 +322,8 @@ export async function createView(canvas, gl, progress = () => {}) {
       if (camera.aspect < 1) baseFov = Math.max(baseFov, 84);
       camera.updateProjectionMatrix();
       post.resize(size.w, size.h, tier);
+      reflections.resize(size.w, size.h, tier);
+      fresh = true;
     },
     // Gets every shader ready before the first frame needs it.
     async warm(s) {
@@ -272,6 +344,7 @@ export async function createView(canvas, gl, progress = () => {}) {
       for (const m of pickMeshes) scene.remove(m);
       pickMeshes = [];
       powerT = 99;
+      fresh = true;
       hurt = trauma = 0;
       slabs.forEach((q, i) => { q.y = 40; q.v = 0; props.slab(i, 40, 0); });
       for (let r = 1; r < N; r++) { level.mains[r] = s.power; }
@@ -312,6 +385,7 @@ export async function createView(canvas, gl, progress = () => {}) {
     draw(s, dt) {
       renderer.info.reset();
       const t = fx.time.value;
+      shared.uTime.value = t;
       camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
       applyLamps(s, dt);
       const room = roomAt(camera.position.x, camera.position.z) || 1;
@@ -322,6 +396,7 @@ export async function createView(canvas, gl, progress = () => {}) {
         if (props.statics[r]) props.statics[r].visible = vis[r] === 1;
         for (const q of props.signs[r]) q.visible = vis[r] === 1;
       }
+      litter.show(vis);
       for (const o of s.world.obs) {
         if (o.kind !== 'door') continue;
         const m = props.doors[o.id];
@@ -423,12 +498,17 @@ export async function createView(canvas, gl, progress = () => {}) {
       chooseLamps(dt);
       fx.update(dt, size.h);
       hurt = Math.max(0, hurt - dt * 1.6);
+      reflect(room, dt);
+      placeLamps(camera);
+      if (tier.air) lightTheAir(dt);
       show(scene, camera, t);
+      fresh = false;
     },
     // Outside at last, `t` seconds after the lift.
     finale(t) {
       renderer.info.reset();
       hurt = jam = 0;
+      post.uniforms.uAirK.value = post.uniforms.uBlur.value = 0;
       ending.update(t, camera.aspect, size.h);
       show(ending.scene, ending.camera, t);
     },

@@ -5,12 +5,12 @@ import { STEP, DIFFICULTIES, CHECKPOINTS, WEAPONS, createMission, carryFrom, ste
 import { TAPES } from './sim/story.js';
 import { PEOPLE } from './sim/extras.js';
 import { settings, store, save, persist, track, isTouch } from './settings.js';
-import { TIERS } from './render/tiers.js';
+import { TIERS, guessTier } from './render/tiers.js';
 import { createView } from './render/view.js';
 import { createPhysics } from './physics.js';
 import { createInput } from './input.js';
 import { createHud } from './hud.js';
-import { createQuality } from './quality.js';
+import { createQuality, firstTier } from './quality.js';
 import { createAudio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -100,7 +100,7 @@ function fillTapes() {
 
 function fillSettings() {
   const rows = [
-    ['Quality', 'quality', ['auto', 'low', 'medium', 'high']],
+    ['Quality', 'quality', ['auto', 'low', 'medium', 'high', 'ultra']], ['Motion blur', 'motionBlur'],
     ['Look sensitivity', 'sens', [0.3, 2.5, 0.05]], ['Invert look', 'invert'],
     ['Auto-fire on touch', 'autoFire'], ['Aim assist', 'assist'],
     ['Screen shake', 'shake', [0, 1, 0.1]], ['Volume', 'volume', [0, 1, 0.05]], ['Music', 'music', [0, 1, 0.05]], ['Background sound', 'ambience', [0, 1, 0.05]],
@@ -133,6 +133,7 @@ function apply(key, value) {
   settings[key] = value;
   persist();
   if (key === 'quality') quality.choose();
+  view.blur = settings.motionBlur;
   audio.levels();
 }
 
@@ -498,7 +499,8 @@ async function boot() {
   if (!gl) { sorry('The game needs WebGL 2, which this browser does not offer. Try the newest version of Chrome, Edge, Firefox or Safari.'); return; }
   const t0 = performance.now();
   const progress = (text, k) => { $('loadText').textContent = `${text}\u2026`; $('loadBar').style.transform = `scaleX(${k.toFixed(3)})`; };
-  view = await createView(canvas, gl, progress);
+  view = await createView(canvas, gl, progress, ['high', 'ultra'].includes(firstTier(guessTier(gl))));
+  view.blur = settings.motionBlur;
   const t1 = performance.now();
   quality = createQuality(gl, view);
   quality.choose();

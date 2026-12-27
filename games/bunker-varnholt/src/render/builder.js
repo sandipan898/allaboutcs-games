@@ -13,6 +13,18 @@ const N = new THREE.Vector3();
 const C = new THREE.Color();
 const ONE = new THREE.Vector3(1, 1, 1);
 
+// How finely curves are divided. Set once at start, before any model is built.
+let fine = false;
+export const setDetail = (on) => { fine = on; };
+const round = (n) => (fine ? Math.min(64, Math.round(n * 2)) : n);
+
+// Painted steel and varnished wood carry a clear coat unless a model says otherwise.
+function coatOf(layer, metal, o) {
+  if (o.coat !== undefined) return o.coat;
+  if (o.glow || o.rough !== undefined) return 0;
+  return layer === PAINT && metal >= 0.25 && metal <= 0.55 ? 0.75 : 0;
+}
+
 // Glow values: 0 none, up to 1 always lit. 2, 3 and 4 follow the room's mains,
 // emergency and alarm lights.
 export class Builder {
@@ -38,6 +50,7 @@ export class Builder {
     const start = this.pos.length / 3;
     C.set(o.color ?? 0xffffff);
     const shift = o.shift || 0;
+    const metal = (o.metal ?? 0) + 2 * Math.round(coatOf(layer, o.metal ?? 0, o) * 8);
     for (let i = 0; i < p.count; i++) {
       V.fromBufferAttribute(p, i);
       N.fromBufferAttribute(n, i);
@@ -52,7 +65,7 @@ export class Builder {
       N.transformDirection(M);
       this.pos.push(V.x, V.y, V.z);
       this.nor.push(N.x, N.y, N.z);
-      this.mat.push(layer, o.rough ?? 1, o.metal ?? 0, o.glow ?? 0);
+      this.mat.push(layer, o.rough ?? 1, metal, o.glow ?? 0);
       if (this.bone) this.bone.push(o.bone || 0);
     }
     if (g.index) for (const i of g.index.array) this.idx.push(start + i);
@@ -62,7 +75,10 @@ export class Builder {
   }
 
   box(w, h, d, o = {}) {
-    const g = o.bevel ? new RoundedBoxGeometry(w, h, d, 1, Math.min(o.bevel, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d);
+    // No real edge is perfectly sharp: a narrow chamfer catches the light.
+    const thin = Math.min(w, h, d);
+    const bevel = o.bevel || (fine && thin > 0.018 ? Math.min(0.014, thin * 0.16) : 0);
+    const g = bevel ? new RoundedBoxGeometry(w, h, d, fine && o.bevel ? 3 : 1, Math.min(bevel, thin / 2.01)) : new THREE.BoxGeometry(w, h, d);
     if (o.taper) {
       // Scales the top face, for coats, plinths and helmets.
       const p = g.attributes.position;
@@ -75,15 +91,15 @@ export class Builder {
     return this.geo(g, { high: h, ...o });
   }
 
-  cyl(r0, r1, h, seg = 12, o = {}) { return this.geo(new THREE.CylinderGeometry(r1, r0, h, seg, 1, !!o.open), { high: h, ...o }); }
+  cyl(r0, r1, h, seg = 12, o = {}) { return this.geo(new THREE.CylinderGeometry(r1, r0, h, round(seg), 1, !!o.open), { high: h, ...o }); }
 
   ball(r, o = {}) {
-    const g = new THREE.SphereGeometry(r, o.seg || 12, o.rings || 8, 0, Math.PI * 2, o.from || 0, o.to || Math.PI);
+    const g = new THREE.SphereGeometry(r, round(o.seg || 12), round(o.rings || 8), 0, Math.PI * 2, o.from || 0, o.to || Math.PI);
     if (o.stretch) g.scale(...o.stretch);
     return this.geo(g, { high: r * 2, ...o });
   }
 
-  ring(r, tube, o = {}) { return this.geo(new THREE.TorusGeometry(r, tube, o.tubeSeg || 6, o.seg || 16, o.arc || Math.PI * 2), o); }
+  ring(r, tube, o = {}) { return this.geo(new THREE.TorusGeometry(r, tube, round(o.tubeSeg || 6), round(o.seg || 16), o.arc || Math.PI * 2), o); }
 
   // A pipe along straight pieces between points, with a joint at each bend.
   pipe(points, r, o = {}) {
@@ -94,7 +110,7 @@ export class Builder {
       a.fromArray(points[i]);
       b.fromArray(points[i + 1]);
       const len = a.distanceTo(b);
-      const g = new THREE.CylinderGeometry(r, r, len, o.seg || 8, 1, true);
+      const g = new THREE.CylinderGeometry(r, r, len, round(o.seg || 8), 1, true);
       const q = new THREE.Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize());
       g.applyQuaternion(q);
       g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);

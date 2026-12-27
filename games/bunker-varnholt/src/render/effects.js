@@ -136,9 +136,10 @@ export function createEffects(scene, materials) {
       gl_FragColor = vec4(vC * a, 0.0);
       ${TAIL}
     }`;
+  const shafts = { value: 1 };
   const lampGlow = quads(LEVEL.lamps.length * 2, { iA: 4, iB: 4 }, new THREE.ShaderMaterial({
-    uniforms: { uLamp: lamp }, fragmentShader: GLOW_FRAG, ...BLEND,
-    vertexShader: `attribute vec4 iA; attribute vec4 iB; uniform vec3 uLamp[${COUNT * 3}]; varying vec2 vP; varying vec3 vC; flat varying float vShaft;
+    uniforms: { uLamp: lamp, uShafts: shafts }, fragmentShader: GLOW_FRAG, ...BLEND,
+    vertexShader: `attribute vec4 iA; attribute vec4 iB; uniform float uShafts; uniform vec3 uLamp[${COUNT * 3}]; varying vec2 vP; varying vec3 vC; flat varying float vShaft;
       void main() {
         vP = position.xy; vShaft = iB.y; vC = uLamp[int(iB.x)] * iB.z;
         vec4 mv = viewMatrix * vec4(iA.xyz, 1.0);
@@ -146,7 +147,7 @@ export function createEffects(scene, materials) {
           vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), iA.xyz - cameraPosition));
           vec3 p = iA.xyz + side * position.x * iB.w + vec3(0.0, (position.y - 1.0) * 0.5 * iA.w, 0.0);
           mv = viewMatrix * vec4(p, 1.0);
-          vC *= smoothstep(0.6, 2.5, length(iA.xz - cameraPosition.xz));
+          vC *= smoothstep(0.6, 2.5, length(iA.xz - cameraPosition.xz)) * uShafts;
         } else { mv.xyz -= normalize(mv.xyz) * 0.12; mv.xy += position.xy * iA.w; }
         gl_Position = projectionMatrix * mv;
         if (dot(vC, vec3(1.0)) < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -333,7 +334,7 @@ export function createEffects(scene, materials) {
 
   const col = new THREE.Color();
   const fx = {
-    time, dustU, dust, onCasing: null, kinds, lampGlow,
+    time, dustU, dust, flash, onCasing: null, kinds, lampGlow,
     setWorld(w, p) {
       world = w;
       physics = p;
@@ -356,6 +357,8 @@ export function createEffects(scene, materials) {
       decals.g.instanceCount = decalLimit;
       decalHead = 0;
       debrisK = t.debris / 110;
+      // Painted beams are only needed where the mist itself is not lit.
+      shafts.value = t.air ? 0 : 1;
       dg.setDrawRange(0, t.dust);
     },
     glow(x, y, z, size, r, g, b, pull = 0.1) {

@@ -66,7 +66,9 @@ Surf surf(vec2 uv) {
     float band = step(edge, 0.085);
     float rivet = smoothstep(0.3, 0.16, length(rv)) * band;
     float id = hash(floor((uv + vec2(floor(mod(uv.y * 2.0, 2.0)) * 0.25, 0.0)) * n));
-    float rust = smoothstep(0.52, 0.7, fbm(uv + 0.2, vec2(7.0)) + 0.22 * smoothstep(0.2, 0.0, edge));
+    float rust = smoothstep(0.58, 0.76, fbm(uv + 0.2, vec2(7.0)) + 0.07 * smoothstep(0.05, 0.0, edge));
+    // Rust runs down from the rivets.
+    rust = max(rust, 0.7 * smoothstep(0.6, 0.8, fbm(vec2(uv.x, uv.y * 0.12 + 0.4), vec2(40.0, 2.0))) * smoothstep(0.45, 0.6, big));
     float gap = smoothstep(0.0, 0.014, edge);
     s.h = (0.6 + rivet * 0.3 + big * 0.06 - rust * 0.08 + fine * 0.05) * mix(0.25, 1.0, gap);
     s.col = mix(vec3(0.33, 0.36, 0.35) * (0.8 + id * 0.3), vec3(0.42, 0.19, 0.085) * (0.5 + fine), rust);
@@ -173,6 +175,16 @@ void main() {
   gl_FragColor = vec4(n.xy * 0.5 + 0.5, texelFetch(uPack, p, 0).b, clamp(0.45 + height(p), 0.0, 1.0));
 }`;
 
+// Seamless noise for stains, puddles and mist: two sizes of cloud, then the slope
+// of a fine grain in x and y.
+const NOISE = FRAG.slice(FRAG.indexOf('float hash'), FRAG.indexOf('// Distance to')) + /* glsl */ `
+void main() {
+  float e = 1.0 / 256.0;
+  float g = fbm(vUv + 0.37, vec2(32.0));
+  vec2 slope = vec2(fbm(vUv + vec2(e, 0.0) + 0.37, vec2(32.0)), fbm(vUv + vec2(0.0, e) + 0.37, vec2(32.0))) - g;
+  gl_FragColor = vec4(smoothstep(0.2, 0.8, fbm(vUv, vec2(5.0))), smoothstep(0.2, 0.8, fbm(vUv + 0.71, vec2(17.0))), clamp(0.5 - slope * 3.0, 0.0, 1.0));
+}`;
+
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 export function fullscreen(material) {
@@ -193,9 +205,10 @@ export function createSurfaces(renderer) {
   const uRelief = { value: false };
   const layers = Array.from({ length: LAYERS }, (_, i) => new THREE.ShaderMaterial({ ...flat, fragmentShader: FRAG, defines: { LAYER: i }, uniforms: { uRelief } }));
   const relief = new THREE.ShaderMaterial({ ...flat, fragmentShader: RELIEF, uniforms: { uPack: { value: null }, uSize: { value: 1 }, uDepth: { value: 5 } } });
+  const noise = new THREE.ShaderMaterial({ ...flat, fragmentShader: `precision highp float; varying vec2 vUv;\n${NOISE}` });
   const quad = fullscreen(layers[0]);
   const scene = new THREE.Scene();
-  for (const m of [...layers, relief]) scene.add(new THREE.Mesh(quad.geometry, m));
+  for (const m of [...layers, relief, noise]) scene.add(new THREE.Mesh(quad.geometry, m));
   const make = (size) => {
     const rt = new THREE.WebGLArrayRenderTarget(size, size, LAYERS, { depthBuffer: false, generateMipmaps: true });
     const t = rt.texture;
@@ -212,6 +225,12 @@ export function createSurfaces(renderer) {
   };
   return {
     scene,
+    noise() {
+      const rt = new THREE.WebGLRenderTarget(256, 256, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+      pass(noise, rt, 0);
+      renderer.setRenderTarget(null);
+      return rt.texture;
+    },
     draw(size, withRelief) {
       const color = make(size);
       const bumps = withRelief ? make(size) : null;
