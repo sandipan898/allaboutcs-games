@@ -1,0 +1,11 @@
+{
+  "slug": "sling-puck",
+  "title": "Sling Puck",
+  "tagline": "Sling your office problems onto someone else's desk before they sling them back.",
+  "tags": ["Arcade", "2 players", "Office chaos"],
+  "controls": ["Mouse", "Touch"],
+  "accent": ["#22d3ff", "#ff3ea5"],
+  "cover": "cover.jpg",
+  "status": "live",
+  "added": "2026-12-30"
+}

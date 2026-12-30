@@ -9,6 +9,7 @@ Free browser games, each served at its own path on one domain:
 | `games.allaboutcs.dev/neon-muncher/` | `games/neon-muncher/` |
 | `games.allaboutcs.dev/aurora-sled/` | `games/aurora-sled/` |
 | `games.allaboutcs.dev/bunker-varnholt/` | `games/bunker-varnholt/` |
+| `games.allaboutcs.dev/sling-puck/` | `games/sling-puck/` |
 
 ## Structure
 
@@ -68,7 +69,7 @@ The build adds the [Umami](https://analytics.allaboutcs.dev) tracker to every pu
 - Custom events:
   - `open-game`: a hub card was clicked (`game`).
   - `game-start`: a run began (`game` plus settings).
-  - `game-over`: a run ended (`game`, `score`, `level`, `length`, `cause` plus settings; Aurora Sled sends `distance`, `fish`, `difficulty`, `character`; Bunker Varnholt sends `cause`, `score`, `length` in seconds, `kills`, `checkpoint`, `difficulty`, `tier`, and `rank` on a win).
+  - `game-over`: a run ended (`game`, `score`, `level`, `length`, `cause` plus settings; Aurora Sled sends `distance`, `fish`, `difficulty`, `character`; Bunker Varnholt sends `cause`, `score`, `length` in seconds, `kills`, `checkpoint`, `difficulty`, `tier`, and `rank` on a win; Sling Puck sends `mode`, `difficulty`, `cause`, `score`, `length` in seconds).
   - `upgrade`: an Aurora Sled upgrade was bought (`id`, `level`).
   - `character`: an Aurora Sled character was unlocked (`id`).
 
