@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#070720" />
   <title>Sling Puck — Fast Two-Player Table Game</title>
-  <meta name="description" content="Sling Puck: sling office problems like Reply-all, Scope creep and the Friday deploy onto someone else's desk. No turns. Clear yours first. Play the computer or a friend on one phone, free in your browser." />
+  <meta name="description" content="Sling Puck: sling office problems like Reply-all, Scope creep and the Friday deploy onto someone else's desk. No turns. Clear yours first. Play the computer, or a friend online or on one phone, free in your browser." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Sling Puck — Fast Two-Player Table Game" />
   <meta property="og:description" content="Sling your office problems onto someone else's desk before they sling them back." />
@@ -39,15 +39,37 @@
           <p class="tagline">Every puck is an office problem. Sling yours through the gap and make them <b>someone else's.</b></p>
           <div id="diffPicker" class="diff-picker" role="group" aria-label="Difficulty"></div>
           <button class="btn primary" type="button" data-action="bot">Play</button>
+          <button class="btn ghost" type="button" data-action="online">Play a friend online</button>
           <button class="btn ghost touch-only" type="button" data-action="duo">2 players, one phone</button>
           <p id="menuStats" class="muted small"></p>
           <ul id="legend" class="legend"></ul>
         </div>
 
+        <div class="screen hidden" data-screen="online">
+          <h2 id="onlineTitle">Play a friend</h2>
+          <p class="tagline">Each on your own phone or computer. No sign-up.</p>
+          <button id="btnCreate" class="btn primary" type="button" data-action="create">Create a room</button>
+          <form id="joinForm" class="join">
+            <label for="joinCode">Got a room code?</label>
+            <div><input id="joinCode" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE" /><button id="btnJoin" class="btn ghost" type="submit">Join</button></div>
+            <p id="joinNote" class="muted small" role="status"></p>
+          </form>
+          <button class="btn ghost" type="button" data-action="menu">Back</button>
+        </div>
+
+        <div class="screen hidden" data-screen="room">
+          <p class="muted">Room code</p>
+          <div id="roomCode" class="room-code"></div>
+          <p id="roomNote" class="tagline" role="status"></p>
+          <button id="btnInvite" class="btn primary" type="button" data-action="invite">Invite a friend</button>
+          <button class="btn ghost" type="button" data-action="menu">Leave room</button>
+        </div>
+
         <div class="screen hidden" data-screen="paused">
-          <h2>Paused</h2>
+          <h2 id="pausedTitle">Paused</h2>
+          <p id="pausedNote" class="muted" role="status"></p>
           <div class="btn-row">
-            <button class="btn primary" type="button" data-action="resume">Resume</button>
+            <button id="btnResume" class="btn primary" type="button" data-action="resume">Resume</button>
             <button class="btn ghost" type="button" data-action="menu">Menu</button>
           </div>
         </div>
@@ -59,7 +81,7 @@
           <div class="stuck"><small id="stuckTitle"></small><div id="stuck"></div></div>
           <div id="results" class="results"></div>
           <div class="btn-row">
-            <button class="btn primary" type="button" data-action="again">Rematch</button>
+            <button id="btnAgain" class="btn primary" type="button" data-action="again">Rematch</button>
             <button class="btn ghost" type="button" data-action="menu">Menu</button>
           </div>
         </div>
