@@ -1,6 +1,7 @@
 import {
   W, H, MID, WALL, R, MUG_R, BAND_Y, STEP, BOTS, BUZZER, COUNTDOWN, PUCKS, PROBLEMS, STAGES,
   createMatch, step, grab, drag, release, pullOf, local, countOn, normalizeProfile, recordMatch,
+  createHost, hostReceive, hostStep, hostSnapshot, createGuest, guestMove, guestMessage, guestStep, guestReceive,
 } from './sim.mjs';
 
 const PROFILE_KEY = 'slingPuck.profile';
@@ -70,6 +71,7 @@ let played = profile.games;
 const pointers = new Map();
 const sparks = [];
 const notes = [null, null]; // the message each player sees on the divider
+const popups = [null, null];
 const trails = new Map();
 const twang = [{ at: -9, x: 50, power: 0 }, { at: -9, x: 50, power: 0 }];
 const pulse = [-9, -9];
@@ -150,7 +152,11 @@ function papers(x, y, n, speed) {
 function say(seat, text, more = '', color = '#ffffff') {
   if (human(seat)) notes[seat] = { text, more, color, at: clock };
 }
-const human = (seat) => mode !== 'demo' && !match.bots[seat];
+// Words that pop up in the open space by the gap when a problem is passed on, one at a time per player.
+function popup(seat, text, color) {
+  if (human(seat)) popups[seat] = { seat, text, color, size: Math.min(9, 160 / text.length), at: clock };
+}
+const human = (seat) => mode !== 'demo' && !match.bots[seat] && (mode !== 'online' || seat === 0);
 
 function handle(e) {
   const quiet = mode === 'demo';
@@ -187,7 +193,8 @@ function handle(e) {
     burst(e.x, MID, COLORS[e.seat], 12, 90);
     papers(e.x, MID, 5, 60);
     if (quiet) return;
-    say(1 - e.seat, PROBLEMS[e.kind].name, PROBLEMS[e.kind].quip);
+    popup(1 - e.seat, PROBLEMS[e.kind].name, '#ffffff');
+    say(1 - e.seat, PROBLEMS[e.kind].quip);
     if (human(e.seat)) {
       combo = { n: clock - combo.at < 2.5 && combo.seat === e.seat ? combo.n + 1 : 1, at: clock, seat: e.seat };
       const f = 440 * Math.pow(2, Math.min(9, (PUCKS - e.left) * 1.5 + combo.n) / 12);
@@ -196,7 +203,7 @@ function handle(e) {
       buzz(18);
       lastLine = (lastLine + 1 + Math.floor(Math.random() * (PASS_LINES.length - 1))) % PASS_LINES.length;
       const line = PASS_LINES[lastLine] + (combo.n > 1 ? ' x' + combo.n : '');
-      say(e.seat, e.left === 1 ? 'Last one!' : line, PROBLEMS[e.kind].name, e.left === 1 ? '#ffd34d' : '#ffffff');
+      popup(e.seat, e.left === 1 ? 'Last one!' : line, e.left === 1 ? '#ffd34d' : COLORS[e.seat]);
     } else tone(260, 0.2, 'sawtooth', 0.07, 150);
   } else if (quiet) {
     return;
@@ -224,16 +231,18 @@ function show(name) {
   $('overlay').classList.toggle('show', name !== 'play');
   for (const el of document.querySelectorAll('[data-screen]')) el.classList.toggle('hidden', el.dataset.screen !== name);
 }
-function reset(nextMode, bots) {
+function reset(nextMode, bots, given = null) {
   mode = nextMode;
   // Each match opens on the next table, so short matches still see all of them.
-  match = createMatch({ seed: (Math.random() * 2 ** 31) | 0, bots, stage: played % STAGES.length });
+  match = given || createMatch({ seed: (Math.random() * 2 ** 31) | 0, bots, stage: played % STAGES.length });
   pointers.clear();
   trails.clear();
+  popups.fill(null);
   sparks.length = blasts.length = mugHits.length = 0;
   notes.fill(null);
 }
 function menu() {
+  closeRoom();
   reset('demo', ['normal', 'normal']);
   $('diffPicker').innerHTML = Object.entries(BOTS).map(([id, b]) =>
     `<button type="button" class="diff-btn${id === profile.difficulty ? ' on' : ''}" data-diff="${id}" aria-pressed="${id === profile.difficulty}"><b>${b.who}</b><small>${b.label} · ${profile.wins[id]} won</small></button>`).join('');
@@ -264,33 +273,51 @@ function finish() {
     $('overNote').textContent = res.won
       ? (profile.streak > 1 ? `${profile.streak} wins in a row.` : match.roundTime < BUZZER ? 'Inbox zero. Go home early.' : 'Won at the buzzer.')
       : (left <= 2 ? `So close: only ${left} problem${left === 1 ? '' : 's'} left.` : 'Looks like overtime.');
+  } else if (mode === 'online') {
+    $('overTitle').textContent = match.winner === 0 ? `You win ${a}–${b}` : `You lose ${a}–${b}`;
+    $('overNote').textContent = match.winner === 0 ? 'Officially someone else\'s problem.' : 'Send them back in a rematch.';
   } else {
     $('overTitle').textContent = match.winner === 0 ? 'Player 1 wins' : 'Player 2 wins';
     $('overNote').textContent = `${Math.max(a, b)}–${Math.min(a, b)}`;
   }
-  const loser = match.winner === 0 ? (mode === 'bot' ? `${BOTS[profile.difficulty].who} is` : 'Player 2 is') : (mode === 'bot' ? 'You are' : 'Player 1 is');
+  const solo = mode !== 'duo';
+  const rival = mode === 'bot' ? BOTS[profile.difficulty].who : solo ? 'Your friend' : 'Player 2';
+  const loser = match.winner === 0 ? `${rival} is` : solo ? 'You are' : 'Player 1 is';
   $('stuckTitle').textContent = `${loser} stuck with`;
   const shown = [...new Set(stuckWith)].slice(0, 4);
   $('stuck').innerHTML = shown.map((k) => `<span><img src="${icon(k, 1 - match.winner)}" alt="" />${PROBLEMS[k].name}</span>`).join('');
   $('record').classList.toggle('hidden', !record);
   const accuracy = (s) => (match.shots[s] ? Math.min(100, Math.round((match.through[s] / match.shots[s]) * 100)) + '%' : '–');
   const best = match.fastest[0];
-  const cells = mode === 'bot'
+  const cells = solo
     ? [['Fastest clear', Number.isFinite(best) ? best.toFixed(1) + 's' : '–'], ['Shots', match.shots[0]], ['On target', accuracy(0)]]
     : [['P1 on target', accuracy(0)], ['Time', Math.round(match.time) + 's'], ['P2 on target', accuracy(1)]];
   $('results').innerHTML = cells.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
   show('over');
+  rematchButton();
   track('game-over', {
     mode, difficulty: mode === 'bot' ? profile.difficulty : 'none', cause: match.winner === 0 ? 'win' : 'loss',
     score: `${a}-${b}`, length: Math.round(match.time),
   });
 }
 function pause(on) {
-  if (on && screen === 'play') {
-    for (const f of pointers.values()) release(match, f.seat, true);
-    pointers.clear();
+  if (mode === 'online') {
+    if (screen !== 'play' && screen !== 'paused') return;
+    if (on) letGo();
+    net.mine = on;
+    send({ t: 'pause', on });
+    showOnline();
+  } else if (on && screen === 'play') {
+    letGo();
+    $('pausedTitle').textContent = 'Paused';
+    $('pausedNote').textContent = '';
+    $('btnResume').hidden = false;
     show('paused');
   } else if (!on && screen === 'paused') show('play');
+}
+function letGo() {
+  for (const f of pointers.values()) put(f.seat, true);
+  pointers.clear();
 }
 function mute(on) {
   settings.muted = on;
@@ -303,7 +330,10 @@ document.addEventListener('click', (e) => {
   if (diff) { profile.difficulty = diff.dataset.diff; save(PROFILE_KEY, profile); menu(); return; }
   const action = e.target.closest('[data-action]')?.dataset.action;
   if (action === 'bot' || action === 'duo') start(action);
-  else if (action === 'again') start(mode);
+  else if (action === 'again') again();
+  else if (action === 'online') lobby(false);
+  else if (action === 'create') openRoom('host', newCode());
+  else if (action === 'invite') invite();
   else if (action === 'resume') pause(false);
   else if (action === 'menu') menu();
 });
@@ -311,15 +341,257 @@ $('btnPause').addEventListener('click', () => pause(screen === 'play'));
 $('btnMute').addEventListener('click', () => mute(!settings.muted));
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
 window.addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest('input') || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === 'm') mute(!settings.muted);
   else if (k === 'p' || k === 'escape') pause(screen === 'play');
   else if (k === 'enter' && !e.target.closest('button, a')) {
     if (screen === 'menu') start('bot');
-    else if (screen === 'over') start(mode);
-    else pause(false);
+    else if (screen === 'over') again();
+    else if (screen === 'paused') pause(false);
   }
+});
+
+// ---------- Online: two players, each on their own device ----------
+//
+// Trystero introduces the two browsers through public relays; after that everything goes straight
+// between them over WebRTC. Whoever created the room runs the match, see "Online" in sim.mjs.
+
+const VERSION = 1; // raise when the messages change, so an old tab is told to refresh
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no look-alikes
+const asCode = (text) => {
+  const code = String(text || '').trim().toUpperCase();
+  return code.length === 5 && [...code].every((c) => LETTERS.includes(c)) ? code : '';
+};
+const newCode = () => Array.from(crypto.getRandomValues(new Uint32Array(5)), (n) => LETTERS[n % LETTERS.length]).join('');
+const invited = asCode(new URLSearchParams(location.search).get('room'));
+const inviteLink = () => `${location.origin}${location.pathname}?room=${net.code}`;
+const SHARE = !!navigator.share && window.matchMedia('(any-pointer: coarse)').matches;
+// Lets a player who dropped out take their seat back.
+const me = Math.random().toString(36).slice(2);
+let net = null;
+
+function loadLibrary() {
+  if (window.Trystero) return Promise.resolve();
+  return new Promise((done, failed) => {
+    const el = document.createElement('script');
+    el.src = 'trystero.min.js';
+    el.onload = done;
+    el.onerror = () => { el.remove(); failed(new Error('not loaded')); };
+    document.head.append(el);
+  });
+}
+function send(msg, target = net?.peer) {
+  if (net?.action && target) net.action.send(msg, { target }).catch(() => { /* the friend is gone; the silence check deals with it */ });
+}
+// Create or join a room. Someone who followed an invite link only needs to tap Join.
+function lobby(byLink) {
+  $('onlineTitle').textContent = byLink ? 'Your friend is waiting' : 'Play a friend';
+  $('btnCreate').hidden = byLink;
+  $('btnJoin').className = byLink ? 'btn primary' : 'btn ghost';
+  $('joinNote').textContent = '';
+  show('online');
+}
+async function openRoom(role, code) {
+  initAudio();
+  closeRoom();
+  const n = net = {
+    role, code, room: null, action: null, peer: null, friend: null, host: null, guest: null, game: 0,
+    mine: false, theirs: false, gone: '', again: false, friendAgain: false, opened: performance.now(), heard: 0, wait: 0,
+  };
+  $('roomCode').textContent = code;
+  $('btnInvite').hidden = role === 'guest';
+  $('btnInvite').textContent = SHARE ? 'Invite a friend' : 'Copy invite link';
+  const note = (text) => { if (net === n) $('roomNote').textContent = text; };
+  note(role === 'host' ? 'Send this code to a friend. The game starts when they join.' : 'Looking for your friend…');
+  show('room');
+  if (!window.RTCPeerConnection || !crypto.subtle) { note('Online play needs a secure (https) page and an up-to-date browser.'); return; }
+  try {
+    await loadLibrary();
+    if (net !== n) return;
+    n.room = window.Trystero.joinRoom({ appId: 'games.allaboutcs.dev/sling-puck', identity: 'none' }, code);
+  } catch (e) { note('Could not go online. Check your connection and try again.'); return; }
+  n.action = n.room.makeAction('m');
+  n.action.onMessage((msg, { peerId }) => { if (net === n && msg && typeof msg === 'object') receive(msg, peerId); });
+  n.room.onPeerJoin(({ peerId }) => { if (net === n) hello(peerId); });
+  n.room.onPeerLeave(({ peerId }) => {
+    if (net !== n || peerId !== n.peer) return;
+    n.peer = null;
+    n.gone = n.gone || 'lost';
+    showOnline();
+  });
+  n.room.onError((e) => {
+    if (n.peer) return;
+    if (e.code === 'peer-connect-failed') note('Your networks would not connect directly. Try again with both of you on Wi-Fi.');
+    else if (e.code === 'relay-failed') note('Could not go online. Check your connection and try again.');
+  });
+}
+function closeRoom() {
+  if (!net) return;
+  if (location.search) history.replaceState(null, '', location.pathname);
+  const { room, action, peer } = net;
+  net = null;
+  if (!room) return;
+  const bye = peer ? action.send({ t: 'bye' }, { target: peer }).catch(() => {}) : Promise.resolve();
+  bye.then(() => room.leave()).catch(() => {});
+}
+function hello(peer) {
+  if (net.role === 'guest' && !net.peer) send({ t: 'hello', v: VERSION, me }, peer);
+}
+function receive(msg, peer) {
+  const n = net;
+  if (n.role === 'host' && msg.t === 'hello') {
+    if (msg.v !== VERSION) { send({ t: 'old' }, peer); return; }
+    const same = msg.me === n.friend;
+    if (n.peer && !same) { send({ t: 'full' }, peer); return; }
+    if (n.peer === peer) return;
+    n.peer = peer;
+    n.friend = msg.me;
+    n.heard = performance.now();
+    n.gone = '';
+    n.theirs = false;
+    send({ t: 'hi' });
+    if (same && n.host && match.phase !== 'over') {
+      // Back after a dropped connection: carry on where the match stopped.
+      release(match, 1, true);
+      Object.assign(n.host, { inbox: [], ack: 0 });
+      send({ t: 'pause', on: n.mine });
+      send({ t: 's', n: n.game, s: hostSnapshot(n.host) });
+      showOnline();
+    } else hostMatch();
+    return;
+  }
+  if (n.role === 'guest' && !n.peer) {
+    if (msg.t === 'hi') Object.assign(n, { peer, game: 0, gone: '', theirs: false, heard: performance.now() });
+    else if (msg.t === 'full' || msg.t === 'old') {
+      closeRoom();
+      $('joinNote').textContent = msg.t === 'full' ? 'That room already has two players.' : 'One of you has an older version. Refresh both pages.';
+      show('online');
+    }
+    return;
+  }
+  if (peer !== n.peer) return;
+  n.heard = performance.now();
+  if (n.gone === 'quiet') { n.gone = ''; showOnline(); }
+  if (msg.t === 's' && n.role === 'guest') {
+    if (msg.n !== n.game) {
+      const guest = createGuest();
+      if (!guestReceive(guest, msg.s)) return;
+      n.guest = guest;
+      n.game = msg.n;
+      beginOnline(guest.m);
+      send({ t: 'pause', on: n.mine });
+      return;
+    }
+    for (const e of guestReceive(n.guest, msg.s) || []) handle(e);
+  } else if (msg.t === 'i' && n.host) {
+    if (msg.n === n.game) hostReceive(n.host, msg);
+  } else if (msg.t === 'pause') {
+    n.theirs = msg.on === true;
+    showOnline();
+  } else if (msg.t === 'again') {
+    n.friendAgain = true;
+    if (n.role === 'host' && n.again) hostMatch();
+    else rematchButton();
+  } else if (msg.t === 'bye') {
+    n.peer = null;
+    n.gone = 'left';
+    showOnline();
+  }
+}
+function hostMatch() {
+  if (mode === 'online') played++;
+  net.host = createHost(createMatch({ seed: (Math.random() * 2 ** 31) | 0, bots: [null, null], stage: played % STAGES.length }));
+  net.game++;
+  beginOnline(net.host.m);
+  send({ t: 'pause', on: net.mine });
+  send({ t: 's', n: net.game, s: hostSnapshot(net.host) });
+}
+function beginOnline(m) {
+  reset('online', null, m);
+  // The player may be in another app, sending the code. Wait for them.
+  Object.assign(net, { again: false, friendAgain: false, mine: document.hidden });
+  owed = 0;
+  $('nameA').textContent = 'You';
+  $('nameB').textContent = 'Friend';
+  screen = 'play';
+  showOnline();
+  track('game-start', { mode: 'online', difficulty: 'none' });
+}
+// Play, or why the match is on hold.
+function showOnline() {
+  const n = net;
+  if (mode !== 'online') return;
+  if (screen === 'over') { rematchButton(); return; }
+  const held = n.gone || n.mine || n.theirs;
+  if (!held) { show('play'); return; }
+  if (screen === 'play') letGo();
+  const [title, note] = n.gone === 'left' ? ['Your friend left', `They can come back with code ${n.code}.`]
+    : n.gone ? ['Connection lost', `Waiting for your friend to come back. Room ${n.code}.`]
+      : n.mine ? (match.time < 0.2 ? ['Your friend is here', 'Ready when you are.'] : ['Paused', 'Your friend is waiting.'])
+        : ['Your friend paused', 'Back in a moment.'];
+  $('pausedTitle').textContent = title;
+  $('pausedNote').textContent = note;
+  $('btnResume').hidden = !!n.gone || !n.mine;
+  show('paused');
+}
+function again() {
+  if (mode !== 'online') { start(mode); return; }
+  if (net.gone || net.again) return;
+  net.again = true;
+  send({ t: 'again' });
+  if (net.role === 'host' && net.friendAgain) hostMatch();
+  else rematchButton();
+}
+function rematchButton() {
+  const n = mode === 'online' ? net : null;
+  $('btnAgain').disabled = !!n && (!!n.gone || n.again);
+  $('btnAgain').textContent = n?.again && !n.gone ? 'Waiting…' : 'Rematch';
+  if (n?.gone) $('overNote').textContent = n.gone === 'left' ? 'Your friend left.' : 'Your friend lost connection.';
+  else if (n?.friendAgain) $('overNote').textContent = 'Your friend wants a rematch!';
+}
+async function invite() {
+  const url = inviteLink();
+  if (SHARE) {
+    try { await navigator.share({ title: 'Sling Puck', text: `I have a few office problems for you. Join my Sling Puck room ${net.code}:`, url }); } catch (e) { /* closed without sharing */ }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    $('btnInvite').textContent = 'Link copied';
+  } catch (e) { window.prompt('Copy this invite link', url); }
+}
+// Sends this side of the match, about 20 to 25 times a second and at once when something happens.
+function sync(dt) {
+  const n = net;
+  if (mode !== 'online' || !n.peer) return;
+  n.wait -= dt;
+  if (n.host) {
+    if (n.host.told.length || (screen === 'play' && n.wait <= 0)) {
+      send({ t: 's', n: n.game, s: hostSnapshot(n.host) });
+      n.wait = 0.05;
+    }
+  } else if (n.guest && (n.guest.unsent.some((i) => i[2] !== 'drag') || (screen === 'play' && n.wait <= 0))) {
+    send({ t: 'i', n: n.game, ...guestMessage(n.guest) });
+    n.wait = 0.04;
+  }
+}
+setInterval(() => {
+  const n = net;
+  if (!n?.room) return;
+  const now = performance.now();
+  if (n.peer) {
+    send({ t: 'beat' });
+    if (!n.gone && now - n.heard > 6000) { n.gone = 'quiet'; showOnline(); }
+  } else if (n.role === 'guest') {
+    for (const peer of Object.keys(n.room.getPeers())) hello(peer);
+    if (screen === 'room' && now - n.opened > 15000 && $('roomNote').textContent.startsWith('Looking')) $('roomNote').textContent = 'Still looking. Check the code, and ask your friend to keep the game open.';
+  }
+}, 1000);
+$('joinForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const code = asCode($('joinCode').value);
+  if (code) { $('joinNote').textContent = ''; $('joinCode').blur(); openRoom('guest', code); } else $('joinNote').textContent = 'Room codes are 5 letters and numbers, like K7MPX.';
 });
 
 // ---------- Pointers: each finger drives the half it landed on ----------
@@ -335,6 +607,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const seat = mode === 'duo' && at.y < MID ? 1 : 0;
   const p = grab(match, seat, at.x, at.y);
   if (!p) return;
+  if (net?.guest) guestMove(net.guest, 'grab', p.id);
   // Keep the puck where it was under the finger, so grabbing never makes it jump.
   pointers.set(e.pointerId, { seat, dx: p.x - at.x, dy: p.y - at.y });
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* the finger already lifted */ }
@@ -344,13 +617,20 @@ canvas.addEventListener('pointermove', (e) => {
   const f = pointers.get(e.pointerId);
   if (!f) return;
   const at = toBoard(e);
-  drag(match, f.seat, at.x + f.dx, at.y + f.dy);
+  const x = Math.max(-W, Math.min(2 * W, at.x + f.dx));
+  const y = Math.max(-H, Math.min(2 * H, at.y + f.dy));
+  if (net?.guest) guestMove(net.guest, 'drag', Math.round(x * 100) / 100, Math.round(y * 100) / 100);
+  else drag(match, f.seat, x, y);
 });
+function put(seat, cancel) {
+  if (net?.guest) guestMove(net.guest, cancel ? 'cancel' : 'release');
+  else release(match, seat, cancel);
+}
 function lift(e, cancel = false) {
   const f = pointers.get(e.pointerId);
   if (!f) return;
   pointers.delete(e.pointerId);
-  release(match, f.seat, cancel);
+  put(f.seat, cancel);
 }
 canvas.addEventListener('pointerup', (e) => lift(e));
 canvas.addEventListener('pointercancel', (e) => lift(e, true));
@@ -554,6 +834,18 @@ function drawFurniture() {
   });
 }
 // The cubicle wall, with a gap that some rounds move.
+// Drawn under the pucks and their names, so they never hide what you are aiming at.
+const POPUP_TIME = 1.3;
+function drawPopups() {
+  for (const p of popups) {
+    if (!p) continue;
+    const t = (clock - p.at) / POPUP_TIME;
+    if (t >= 1) continue;
+    const pop = reduceMotion ? 1 : 1 + 0.35 * Math.max(0, 1 - t / 0.15);
+    asSeat(p.seat, () => word(p.text, W / 2, MID + 26 - (reduceMotion ? 0 : t * 5), p.size * pop, p.color, Math.min(1, (1 - t) * 2.5), p.size * 0.2));
+  }
+}
+
 const NOTE_TIME = 1.8;
 function drawWall() {
   const left = match.gapX - match.gap / 2;
@@ -731,6 +1023,7 @@ function draw() {
   }
 
   drawFurniture();
+  drawPopups();
   drawWall();
 
   for (const p of match.pucks) {
@@ -813,12 +1106,15 @@ function frame(now) {
   last = now;
   clock += dt;
   if (screen === 'play' || mode === 'demo') {
-    owed += dt;
+    owed += dt * (net?.guest ? net.guest.rate : 1);
     while (owed >= STEP) {
       owed -= STEP;
-      step(match);
-      const events = match.events.splice(0);
+      let events;
+      if (net?.host) events = hostStep(net.host);
+      else if (net?.guest) events = guestStep(net.guest);
+      else { step(match); events = match.events.splice(0); }
       for (const e of events) handle(e);
+      if (screen !== 'play' && mode !== 'demo') { owed = 0; break; }
     }
     if (mode === 'demo' && match.phase === 'over') reset('demo', ['normal', 'normal']);
     for (const p of match.pucks) {
@@ -833,7 +1129,17 @@ function frame(now) {
   for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 0.94; s.vy *= 0.94; s.life -= dt * 2; }
   while (blasts.length && clock - blasts[0].at > 0.5) blasts.shift();
   for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].life <= 0) sparks.splice(i, 1);
+  if (net) sync(dt);
+  // A corrected puck glides to its real place instead of jumping there.
+  const glide = net?.guest && mode === 'online' ? match.pucks : [];
+  for (const p of glide) {
+    p.ox = (p.ox || 0) * Math.exp(-12 * dt);
+    p.oy = (p.oy || 0) * Math.exp(-12 * dt);
+    p.x += p.ox;
+    p.y += p.oy;
+  }
   draw();
+  for (const p of glide) { p.x -= p.ox; p.y -= p.oy; }
   hud();
   requestAnimationFrame(frame);
 }
@@ -844,4 +1150,5 @@ new ResizeObserver(resize).observe($('wrap'));
 resize();
 mute(settings.muted);
 menu();
+if (invited) { $('joinCode').value = invited; lobby(true); }
 requestAnimationFrame(frame);

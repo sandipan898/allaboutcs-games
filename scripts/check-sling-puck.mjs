@@ -2,6 +2,7 @@
 import {
   W, H, MID, WALL, R, GAP, GAP_MAX, WIDEN_AT, BUZZER, REST_Y, MAX_PULL, STEP, PUCKS, ROUNDS_TO_WIN, STAGES, SCOPE_MAX, PROBLEMS, MUG_R,
   createMatch, step, grab, drag, release, pullOf, local, countOn, normalizeProfile, recordMatch,
+  createHost, hostReceive, hostStep, hostSnapshot, createGuest, guestMove, guestMessage, guestStep, guestReceive,
 } from '../games/sling-puck/sim.mjs';
 
 let failed = 0;
@@ -196,6 +197,72 @@ const seen = [];
 run(m, 12, (x) => seen.push(x.gapX));
 assert(STAGES[2].sway > 0 && Math.max(...seen) > 65 && Math.min(...seen) < 35, 'the deadline moves both ways');
 for (const s of STAGES) for (const [x] of s.mugs) assert(x - MUG_R > 2 * SCOPE_MAX && 100 - x - MUG_R > 2 * SCOPE_MAX, s.id + ' mugs leave room for any puck to pass');
+
+// Online: a host and a guest on a slow, uneven network, both slinging.
+for (const [delay, jitter] of [[1, 0], [6, 3], [18, 10]]) {
+  const h = createHost(createMatch({ seed: 7, stage: 2, bots: ['hard', null] }));
+  const g = createGuest();
+  const wires = { up: [], down: [] };
+  let wobble = 5;
+  const post = (wire, now, msg) => {
+    wobble = (wobble * 16807) % 2147483647;
+    const at = Math.max(now + delay + (wobble % (jitter + 1)), wire.length ? wire[wire.length - 1].at : 0);
+    wire.push({ at, msg: JSON.stringify(msg) });
+  };
+  const drain = (wire, now, fn) => { while (wire.length && wire[0].at <= now) fn(JSON.parse(wire.shift().msg)); };
+  let gaps = 0;
+  let worst = 0;
+  let owed = 0;
+  let instant = true;
+  const told = [];
+  let plan = [];
+  let t = 0;
+  for (; t < 120 * 200 && (g.m.phase !== 'over' || h.m.phase !== 'over'); t++) {
+    drain(wires.up, t, (msg) => hostReceive(h, msg));
+    hostStep(h);
+    if (t % 6 === 0) post(wires.down, t, hostSnapshot(h));
+    drain(wires.down, t, (msg) => {
+      const events = guestReceive(g, msg);
+      assert(events, 'the guest understands every snapshot');
+      told.push(...(events || []));
+      for (const p of g.m.pucks) { const d = Math.hypot(p.ox, p.oy); gaps++; worst += d; p.ox = p.oy = 0; }
+    });
+    if (g.fresh) continue;
+    if (!plan.length && g.m.phase === 'play' && t % 90 === 0) {
+      const mine = g.m.pucks.find((p) => p.side === 0 && Math.hypot(p.vx, p.vy) < 40 && p.y > MID + 12);
+      if (mine) plan = [[0, 'grab', mine.id, 0], [25, 'drag', 50, REST_Y - 0.1], [55, 'drag', 50 + (t % 5) - 2, REST_Y + 22], [80, 'release', 0, 0]].map(([d, ...a]) => [t + d, ...a]);
+    }
+    while (plan.length && plan[0][0] <= t) {
+      const [, action, x, y] = plan.shift();
+      const shots = g.m.shots[0];
+      const ready = g.m.held[0] && pullOf(g.m, 0);
+      guestMove(g, action, x, y);
+      if (action === 'grab' && !g.m.held[0]) plan = [];
+      if (action === 'release' && ready && g.m.shots[0] !== shots + 1) instant = false;
+    }
+    if (t % 4 === 0) post(wires.up, t, guestMessage(g));
+    for (owed += g.rate; owed >= 1; owed--) guestStep(g);
+  }
+  const lag = `with ${Math.round((delay / 120) * 1000)}ms each way`;
+  assert(g.m.phase === 'over' && g.m.winner === 1 - h.m.winner, `${lag}: both screens agree who won`);
+  assert(g.m.score[0] === h.m.score[1] && g.m.score[1] === h.m.score[0], `${lag}: both screens agree on the score`);
+  assert(h.m.shots[1] > 5 && h.m.through[1] > 0, `${lag}: the guest can sling pucks through, ${h.m.shots[1]} shots`);
+  assert(instant, `${lag}: the guest's shot leaves the band at once`);
+  assert(told.filter((e) => e.type === 'round').length === h.m.round && told.filter((e) => e.type === 'over').length === 1, `${lag}: each round ends once`);
+  assert(worst / gaps < 0.6, `${lag}: corrections stay small, average ${(worst / gaps).toFixed(2)}`);
+  if (process.argv.includes('--stats')) console.log(`online ${lag}: average correction ${(worst / gaps).toFixed(3)}, guest shots ${h.m.shots[1]}, through ${h.m.through[1]}`);
+}
+{
+  const h = createHost(createMatch({ bots: [null, null] }));
+  const good = () => JSON.parse(JSON.stringify(hostSnapshot(h)));
+  const g = createGuest();
+  for (const bad of [null, 7, {}, { ...good(), p: [] }, { ...good(), f: 9 }, { ...good(), s: [['<b>', 0], [0, 0], [0, 0], [null, null]] }, { ...good(), e: [{ type: 'through', kind: 'nope' }] }]) {
+    assert(guestReceive(g, bad) === null, 'a broken snapshot is ignored');
+  }
+  for (const bad of [null, {}, { k: 'x', i: [] }, { k: 1, i: [[1, 1, 'grab', NaN, 0], 'x', [1, 1, 'nope', 0, 0]] }]) hostReceive(h, bad);
+  for (let i = 0; i < 600; i++) hostStep(h);
+  assert(h.m.phase === 'play', 'broken messages do not stop the host');
+}
 
 // Records
 const prof = normalizeProfile(null);

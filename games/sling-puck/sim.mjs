@@ -110,7 +110,7 @@ function shuffled(m, list) {
 }
 // Where a puck's centre sits when it touches its band.
 const rest = (p) => BAND_Y - p.r;
-const gapAt = (m, time) => W / 2 + m.stage.sway * Math.sin((time / SWAY_PERIOD) * Math.PI * 2);
+const gapAt = (m, time) => W / 2 + (m.follow ? -1 : 1) * m.stage.sway * Math.sin((time / SWAY_PERIOD) * Math.PI * 2);
 
 export function createMatch({ seed = 1, bots = [null, 'normal'], stage = 0 } = {}) {
   const m = {
@@ -123,11 +123,19 @@ export function createMatch({ seed = 1, bots = [null, 'normal'], stage = 0 } = {
     through: [0, 0],
     fastest: [Infinity, Infinity],
     time: 0,
+    tick: 0,
     winner: -1,
     events: [],
   };
   startRound(m);
   return m;
+}
+
+function furnish(m, stage) {
+  const place = (list) => [0, 1].flatMap((seat) => list.map(([x, y, r]) => ({ ...local(seat, x, y), r })));
+  m.stage = stage;
+  m.mugs = place(stage.mugs);
+  m.spills = place(stage.spills);
 }
 
 function startRound(m) {
@@ -138,10 +146,7 @@ function startRound(m) {
   m.roundWinner = -1;
   m.gap = GAP;
   m.gapX = W / 2;
-  m.stage = STAGES[(m.firstStage + m.round - 1) % STAGES.length];
-  const place = (list) => [0, 1].flatMap((seat) => list.map(([x, y, r]) => ({ ...local(seat, x, y), r })));
-  m.mugs = place(m.stage.mugs);
-  m.spills = place(m.stage.spills);
+  furnish(m, STAGES[(m.firstStage + m.round - 1) % STAGES.length]);
   // Both desks start with the same three troublemakers in the same places.
   const special = shuffled(m, SPECIAL);
   const plain = shuffled(m, PLAIN);
@@ -548,6 +553,7 @@ export function step(m, dt = STEP) {
   const before = m.phaseTime;
   m.phaseTime += dt;
   m.time += dt;
+  m.tick++;
   if (m.phase === 'countdown') {
     const beat = COUNTDOWN / 3;
     if (before === 0 || Math.floor(before / beat) !== Math.floor(m.phaseTime / beat)) {
@@ -573,6 +579,7 @@ export function step(m, dt = STEP) {
     for (let seat = 0; seat < 2; seat++) if (m.bots[seat]) botStep(m, seat, dt);
   }
   physics(m, dt);
+  if (m.follow) return; // only the host decides who wins
   if (m.phase === 'play') {
     const n = [countOn(m, 0), countOn(m, 1)];
     const cleared = n[0] === 0 || n[1] === 0;
@@ -594,6 +601,158 @@ export function step(m, dt = STEP) {
       m.events.push({ type: 'over', winner: m.winner });
     } else startRound(m);
   }
+}
+
+// ---------- Online: the host runs the match, the guest predicts it ----------
+//
+// The guest's copy is turned round, so both players are seat 0 on their own screen. It runs slightly
+// ahead of the host, so its moves arrive just in time. Every snapshot rewinds it to the host's
+// state and replays the moves the host has not seen yet. Nothing here knows about the network.
+
+const KINDS = Object.keys(PROBLEMS);
+const PHASES = ['countdown', 'play', 'round', 'over'];
+// Everything else is only sound and sparks, which the guest works out for itself.
+const TOLD = ['sling', 'blast', 'through', 'count', 'go', 'tick', 'widen', 'sudden', 'round', 'over'];
+const AHEAD = 4;
+const REPLAY_MAX = 150;
+const short = (v) => Math.round(v * 1000) / 1000;
+const within = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
+const isSeat = (v) => v === 0 || v === 1;
+
+export function createHost(m) {
+  return { m, inbox: [], ack: 0, margin: AHEAD, heard: 0, told: [] };
+}
+// A message from the guest: its clock, and moves as [number, tick, action, x or puck id, y].
+export function hostReceive(h, msg) {
+  if (!msg || !within(msg.k, 0, 1e9) || !Array.isArray(msg.i) || msg.i.length > 400) return;
+  h.margin = msg.k - h.m.tick;
+  h.heard = msg.k;
+  for (const i of msg.i) {
+    if (Array.isArray(i) && within(i[0], 0, 1e9) && within(i[1], 0, 1e9) && within(i[3], -1e3, 1e3) && within(i[4], -1e3, 1e3)) h.inbox.push(i);
+  }
+}
+function play(m, seat, [, , action, x, y]) {
+  if (action === 'grab') {
+    const p = m.pucks.find((q) => q.id === x);
+    if (p) grab(m, seat, p.x, p.y);
+  } else if (action === 'drag') {
+    const at = local(seat, x, y);
+    drag(m, seat, at.x, at.y);
+  } else if (action === 'release') release(m, seat);
+  else if (action === 'cancel') release(m, seat, true);
+}
+export function hostStep(h) {
+  const { m, inbox } = h;
+  while (inbox.length && (inbox[0][1] <= m.tick || inbox[0][1] > m.tick + REPLAY_MAX)) {
+    const move = inbox.shift();
+    play(m, 1, move);
+    h.ack = move[0];
+  }
+  step(m);
+  const events = m.events.splice(0);
+  h.told.push(...events.filter((e) => TOLD.includes(e.type)));
+  return events;
+}
+// The whole match as the guest sees it, plus what happened since the last snapshot.
+export function hostSnapshot(h) {
+  const { m } = h;
+  const flip = (seat) => (isSeat(seat) ? 1 - seat : -1);
+  const swap = ([a, b]) => [b, a].map((v) => (Number.isFinite(v) ? short(v) : null));
+  return {
+    k: m.tick, a: h.ack, c: [h.margin, h.heard],
+    f: PHASES.indexOf(m.phase), g: STAGES.indexOf(m.stage), n: [m.round, flip(m.roundWinner), flip(m.winner)],
+    t: [m.phaseTime, m.roundTime, m.time, m.gap].map(short),
+    s: [swap(m.score), swap(m.shots), swap(m.through), swap(m.fastest)],
+    p: m.pucks.map((p) => {
+      const at = local(1, p.x, p.y);
+      const to = local(1, p.tx, p.ty);
+      return [p.id, KINDS.indexOf(p.kind), 1 - p.side, p.r, at.x, at.y, -p.vx, -p.vy, p.w, (p.held ? 1 : 0) + (p.armed ? 2 : 0) + (p.flung ? 4 : 0), p.grip, to.x, to.y]
+        .map((v) => (v === null ? null : short(v)));
+    }),
+    e: h.told.splice(0).map((e) => {
+      const out = { ...e };
+      if (isSeat(e.seat)) out.seat = 1 - e.seat;
+      if (isSeat(e.winner)) out.winner = 1 - e.winner;
+      if ('x' in e) Object.assign(out, local(1, e.x, e.y));
+      return out;
+    }),
+  };
+}
+
+export function createGuest() {
+  return { m: Object.assign(createMatch({ bots: [null, null] }), { follow: true }), moves: [], unsent: [], count: 0, rate: 1, jumped: -1, fresh: true };
+}
+// The guest's own move: applied at once, and queued for the host.
+export function guestMove(g, action, x = 0, y = 0) {
+  const move = [++g.count, g.m.tick, action, x, y];
+  play(g.m, 0, move);
+  g.moves.push(move);
+  g.unsent.push(move);
+}
+export const guestMessage = (g) => ({ k: g.m.tick, i: g.unsent.splice(0) });
+export function guestStep(g) {
+  step(g.m);
+  return g.m.events.splice(0).filter((e) => !TOLD.includes(e.type) || (e.type === 'sling' && e.seat === 0));
+}
+function readable(s) {
+  const pair = (v, ok) => Array.isArray(v) && v.length === 2 && v.every(ok);
+  const count = (v) => within(v, 0, 1e6);
+  return !!s && count(s.k) && count(s.a) && Array.isArray(s.c) && within(s.c[0], -1e9, 1e9) && within(s.c[1], 0, 1e9)
+    && PHASES[s.f] !== undefined && STAGES[s.g] !== undefined
+    && Array.isArray(s.n) && count(s.n[0]) && [s.n[1], s.n[2]].every((v) => v === -1 || isSeat(v))
+    && Array.isArray(s.t) && s.t.length === 4 && s.t.every(count)
+    && Array.isArray(s.s) && s.s.length === 4 && s.s.every((v, i) => pair(v, (n) => count(n) || (i === 3 && n === null)))
+    && Array.isArray(s.p) && s.p.length === PUCKS * 2 && s.p.every((p) => Array.isArray(p) && p.length === 13
+      && KINDS[p[1]] !== undefined && isSeat(p[2]) && within(p[3], 1, 10) && p.every((v, i) => within(v, -1e4, 1e4) || (i === 10 && v === null)))
+    && Array.isArray(s.e) && s.e.every((e) => e && TOLD.includes(e.type) && (e.seat === undefined || isSeat(e.seat)) && (e.winner === undefined || isSeat(e.winner))
+      && (e.kind === undefined || KINDS.includes(e.kind)) && ['x', 'y', 'left', 'power', 'n'].every((k) => e[k] === undefined || within(e[k], -1e4, 1e4)));
+}
+// Takes the host's state and returns what happened, or null if the message makes no sense.
+export function guestReceive(g, s) {
+  if (!readable(s)) return null;
+  const { m } = g;
+  const [margin, heard] = s.c;
+  let target = m.tick;
+  if (g.fresh) {
+    target = g.jumped = s.k + AHEAD * 2;
+    g.fresh = false;
+  } else if (heard > g.jumped) {
+    // Drift towards arriving just in time, or jump if the clocks are far apart.
+    g.rate = 1 + clamp((AHEAD - margin) * 0.008, -0.1, 0.1);
+    if (Math.abs(AHEAD - margin) > 40) target = g.jumped = m.tick + AHEAD - margin;
+  }
+  const seen = new Map(m.pucks.map((p) => [p.id, p]));
+  const sameRound = m.round === s.n[0];
+  if (!sameRound || m.stage !== STAGES[s.g]) furnish(m, STAGES[s.g]);
+  m.tick = s.k;
+  m.phase = PHASES[s.f];
+  [m.round, m.roundWinner, m.winner] = s.n;
+  [m.phaseTime, m.roundTime, m.time, m.gap] = s.t;
+  [m.score, m.shots, m.through] = s.s;
+  m.fastest = s.s[3].map((v) => v ?? Infinity);
+  m.held = [null, null];
+  m.pucks = s.p.map(([id, kind, side, r, x, y, vx, vy, w, bits, grip, tx, ty]) => {
+    const p = { id, kind: KINDS[kind], side, r, x, y, vx, vy, w, a: 0, held: !!(bits & 1), armed: !!(bits & 2), flung: !!(bits & 4), grip, tx, ty };
+    if (p.held) m.held[side] = p;
+    return p;
+  });
+  g.moves = g.moves.filter((move) => move[0] > s.a);
+  target = clamp(target, s.k, s.k + REPLAY_MAX);
+  let next = 0;
+  while (true) {
+    while (next < g.moves.length && g.moves[next][1] <= m.tick) play(m, 0, g.moves[next++]);
+    if (m.tick >= target || m.phase === 'over') break;
+    step(m);
+  }
+  m.events.length = 0;
+  // Remember how far each puck jumped, so the screen can glide there instead.
+  for (const p of m.pucks) {
+    const was = sameRound && seen.get(p.id);
+    p.ox = was ? was.x + (was.ox || 0) - p.x : 0;
+    p.oy = was ? was.y + (was.oy || 0) - p.y : 0;
+    p.a = was ? was.a : 0;
+  }
+  return s.e;
 }
 
 // ---------- Saved records ----------

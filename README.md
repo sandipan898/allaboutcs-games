@@ -51,6 +51,7 @@ Rules for every game:
 - **Prefix localStorage keys** with the game name (for example `neonSerpent.`). All games share one origin and its storage.
 - **Testable game logic** (optional): put pure rules in `sim.mjs` and the browser code in `game.mjs`, importing only from `./sim.mjs`. `npm run check` and the build generate `game.js` from them, and a `scripts/check-<slug>.mjs` can test `sim.mjs` in Node. Commit the generated `game.js`.
 - **Games with a bundler** (Vite, Phaser and so on): set `"build": "npm ci && npm run build"` and `"outDir": "dist"` in `game.json`, and configure the bundler's base path as `/<slug>/`.
+- **Online play** (Sling Puck): two browsers connect directly over WebRTC, introduced by [Trystero](https://github.com/dmotz/trystero) through public relays, so there is no server or account to run. It needs https or localhost.
 
 ## Deploying to Vercel
 
