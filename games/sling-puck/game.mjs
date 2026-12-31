@@ -60,6 +60,10 @@ const canvas = $('game');
 const ctx = canvas.getContext('2d');
 const profile = normalizeProfile(load(PROFILE_KEY));
 const settings = Object.assign({ muted: false }, load(SETTINGS_KEY) || {});
+// Seconds in a round, chosen on the menu.
+const TIME = { min: 30, max: 180, step: 15 };
+if (!(settings.roundTime >= TIME.min && settings.roundTime <= TIME.max && settings.roundTime % TIME.step === 0)) settings.roundTime = BUZZER;
+const asTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 let screen = 'menu';
 let mode = 'demo';
@@ -234,7 +238,7 @@ function show(name) {
 function reset(nextMode, bots, given = null) {
   mode = nextMode;
   // Each match opens on the next table, so short matches still see all of them.
-  match = given || createMatch({ seed: (Math.random() * 2 ** 31) | 0, bots, stage: played % STAGES.length });
+  match = given || createMatch({ seed: (Math.random() * 2 ** 31) | 0, bots, stage: played % STAGES.length, limit: settings.roundTime });
   pointers.clear();
   trails.clear();
   popups.fill(null);
@@ -271,7 +275,7 @@ function finish() {
     record = res.newFastest;
     $('overTitle').textContent = res.won ? `You win ${a}–${b}` : `You lose ${a}–${b}`;
     $('overNote').textContent = res.won
-      ? (profile.streak > 1 ? `${profile.streak} wins in a row.` : match.roundTime < BUZZER ? 'Inbox zero. Go home early.' : 'Won at the buzzer.')
+      ? (profile.streak > 1 ? `${profile.streak} wins in a row.` : match.roundTime < match.limit ? 'Inbox zero. Go home early.' : 'Won at the buzzer.')
       : (left <= 2 ? `So close: only ${left} problem${left === 1 ? '' : 's'} left.` : 'Looks like overtime.');
   } else if (mode === 'online') {
     $('overTitle').textContent = match.winner === 0 ? `You win ${a}–${b}` : `You lose ${a}–${b}`;
@@ -319,6 +323,12 @@ function letGo() {
   for (const f of pointers.values()) put(f.seat, true);
   pointers.clear();
 }
+function setTime(by) {
+  settings.roundTime = Math.max(TIME.min, Math.min(TIME.max, settings.roundTime + by * TIME.step));
+  save(SETTINGS_KEY, settings);
+  for (const el of document.querySelectorAll('[data-time-value]')) el.textContent = asTime(settings.roundTime);
+  for (const el of document.querySelectorAll('[data-time]')) el.disabled = settings.roundTime === (el.dataset.time > 0 ? TIME.max : TIME.min);
+}
 function mute(on) {
   settings.muted = on;
   save(SETTINGS_KEY, settings);
@@ -328,6 +338,8 @@ function mute(on) {
 document.addEventListener('click', (e) => {
   const diff = e.target.closest('[data-diff]');
   if (diff) { profile.difficulty = diff.dataset.diff; save(PROFILE_KEY, profile); menu(); return; }
+  const time = e.target.closest('[data-time]');
+  if (time) { setTime(Number(time.dataset.time)); return; }
   const action = e.target.closest('[data-action]')?.dataset.action;
   if (action === 'bot' || action === 'duo') start(action);
   else if (action === 'again') again();
@@ -357,7 +369,7 @@ window.addEventListener('keydown', (e) => {
 // Trystero introduces the two browsers through public relays; after that everything goes straight
 // between them over WebRTC. Whoever created the room runs the match, see "Online" in sim.mjs.
 
-const VERSION = 1; // raise when the messages change, so an old tab is told to refresh
+const VERSION = 2; // raise when the messages change, so an old tab is told to refresh
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no look-alikes
 const asCode = (text) => {
   const code = String(text || '').trim().toUpperCase();
@@ -388,6 +400,7 @@ function send(msg, target = net?.peer) {
 function lobby(byLink) {
   $('onlineTitle').textContent = byLink ? 'Your friend is waiting' : 'Play a friend';
   $('btnCreate').hidden = byLink;
+  $('hostTime').classList.toggle('hidden', byLink);
   $('btnJoin').className = byLink ? 'btn primary' : 'btn ghost';
   $('joinNote').textContent = '';
   show('online');
@@ -501,7 +514,7 @@ function receive(msg, peer) {
 }
 function hostMatch() {
   if (mode === 'online') played++;
-  net.host = createHost(createMatch({ seed: (Math.random() * 2 ** 31) | 0, bots: [null, null], stage: played % STAGES.length }));
+  net.host = createHost(createMatch({ seed: (Math.random() * 2 ** 31) | 0, bots: [null, null], stage: played % STAGES.length, limit: settings.roundTime }));
   net.game++;
   beginOnline(net.host.m);
   send({ t: 'pause', on: net.mine });
@@ -1094,8 +1107,8 @@ function hud() {
   drawFace('faceB', 1);
   $('scoreA').textContent = live ? match.score[0] : 0;
   $('scoreB').textContent = live ? match.score[1] : 0;
-  const left = Math.max(0, Math.ceil(BUZZER - (live ? match.roundTime : 0)));
-  $('clock').textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Next!';
+  const left = Math.max(0, Math.ceil(live ? match.limit - match.roundTime : settings.roundTime));
+  $('clock').textContent = left > 0 ? asTime(left) : 'Next!';
   $('clock').classList.toggle('hot', left <= 10);
 }
 
@@ -1149,6 +1162,7 @@ $('legend').innerHTML = Object.keys(PROBLEMS).filter((k) => PROBLEMS[k].trait)
 new ResizeObserver(resize).observe($('wrap'));
 resize();
 mute(settings.muted);
+setTime(0);
 menu();
 if (invited) { $('joinCode').value = invited; lobby(true); }
 requestAnimationFrame(frame);

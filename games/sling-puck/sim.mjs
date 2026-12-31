@@ -10,9 +10,10 @@ export const WALL = 5;
 export const R = 4.2;
 export const GAP = 14.5;
 export const GAP_MAX = 26;
-export const WIDEN_AT = 25;
+// The gap starts to widen this far into a round.
+export const WIDEN_AT = 2 / 3;
 // At the buzzer the side with fewer pucks wins. If level, the next puck through decides it.
-export const BUZZER = 45;
+export const BUZZER = 60;
 export const BAND_Y = H - 28;
 export const REST_Y = BAND_Y - R;
 export const MAX_PULL = 24;
@@ -112,10 +113,11 @@ function shuffled(m, list) {
 const rest = (p) => BAND_Y - p.r;
 const gapAt = (m, time) => W / 2 + (m.follow ? -1 : 1) * m.stage.sway * Math.sin((time / SWAY_PERIOD) * Math.PI * 2);
 
-export function createMatch({ seed = 1, bots = [null, 'normal'], stage = 0 } = {}) {
+export function createMatch({ seed = 1, bots = [null, 'normal'], stage = 0, limit = BUZZER } = {}) {
   const m = {
     rng: seed | 0,
     firstStage: stage,
+    limit, // seconds in a round
     bots: bots.map((id) => (id ? { id, phase: 'think', t: 0 } : null)),
     score: [0, 0],
     round: 0,
@@ -569,12 +571,12 @@ export function step(m, dt = STEP) {
   }
   if (m.phase === 'play') {
     m.roundTime += dt;
-    const left = BUZZER - m.roundTime;
+    const left = m.limit - m.roundTime;
     if (left > 0 && left < 5 && Math.ceil(left) !== Math.ceil(left + dt)) m.events.push({ type: 'tick', n: Math.ceil(left) });
     if (left <= 0 && left + dt > 0 && countOn(m, 0) === countOn(m, 1)) m.events.push({ type: 'sudden' });
-    if (m.roundTime > WIDEN_AT) {
+    if (m.roundTime > m.limit * WIDEN_AT) {
       if (m.gap === GAP) m.events.push({ type: 'widen' });
-      m.gap = Math.min(GAP_MAX, GAP + (m.roundTime - WIDEN_AT) * 0.5);
+      m.gap = Math.min(GAP_MAX, GAP + (m.roundTime - m.limit * WIDEN_AT) * 0.5);
     }
     for (let seat = 0; seat < 2; seat++) if (m.bots[seat]) botStep(m, seat, dt);
   }
@@ -583,7 +585,7 @@ export function step(m, dt = STEP) {
   if (m.phase === 'play') {
     const n = [countOn(m, 0), countOn(m, 1)];
     const cleared = n[0] === 0 || n[1] === 0;
-    if (cleared || (m.roundTime >= BUZZER && n[0] !== n[1])) {
+    if (cleared || (m.roundTime >= m.limit && n[0] !== n[1])) {
       const winner = n[0] < n[1] ? 0 : 1;
       m.phase = 'round';
       m.phaseTime = 0;
@@ -659,7 +661,7 @@ export function hostSnapshot(h) {
   const flip = (seat) => (isSeat(seat) ? 1 - seat : -1);
   const swap = ([a, b]) => [b, a].map((v) => (Number.isFinite(v) ? short(v) : null));
   return {
-    k: m.tick, a: h.ack, c: [h.margin, h.heard],
+    k: m.tick, a: h.ack, c: [h.margin, h.heard], l: m.limit,
     f: PHASES.indexOf(m.phase), g: STAGES.indexOf(m.stage), n: [m.round, flip(m.roundWinner), flip(m.winner)],
     t: [m.phaseTime, m.roundTime, m.time, m.gap].map(short),
     s: [swap(m.score), swap(m.shots), swap(m.through), swap(m.fastest)],
@@ -697,7 +699,7 @@ export function guestStep(g) {
 function readable(s) {
   const pair = (v, ok) => Array.isArray(v) && v.length === 2 && v.every(ok);
   const count = (v) => within(v, 0, 1e6);
-  return !!s && count(s.k) && count(s.a) && Array.isArray(s.c) && within(s.c[0], -1e9, 1e9) && within(s.c[1], 0, 1e9)
+  return !!s && within(s.l, 10, 600) && count(s.k) && count(s.a) && Array.isArray(s.c) && within(s.c[0], -1e9, 1e9) && within(s.c[1], 0, 1e9)
     && PHASES[s.f] !== undefined && STAGES[s.g] !== undefined
     && Array.isArray(s.n) && count(s.n[0]) && [s.n[1], s.n[2]].every((v) => v === -1 || isSeat(v))
     && Array.isArray(s.t) && s.t.length === 4 && s.t.every(count)
@@ -725,6 +727,7 @@ export function guestReceive(g, s) {
   const sameRound = m.round === s.n[0];
   if (!sameRound || m.stage !== STAGES[s.g]) furnish(m, STAGES[s.g]);
   m.tick = s.k;
+  m.limit = s.l;
   m.phase = PHASES[s.f];
   [m.round, m.roundWinner, m.winner] = s.n;
   [m.phaseTime, m.roundTime, m.time, m.gap] = s.t;

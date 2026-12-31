@@ -1,6 +1,6 @@
 // Behaviour checks for Sling Puck's physics, bots, match flow and records.
 import {
-  W, H, MID, WALL, R, GAP, GAP_MAX, WIDEN_AT, BUZZER, REST_Y, MAX_PULL, STEP, PUCKS, ROUNDS_TO_WIN, STAGES, SCOPE_MAX, PROBLEMS, MUG_R,
+  W, H, MID, WALL, R, GAP, GAP_MAX, BUZZER, REST_Y, MAX_PULL, STEP, PUCKS, ROUNDS_TO_WIN, STAGES, SCOPE_MAX, PROBLEMS, MUG_R,
   createMatch, step, grab, drag, release, pullOf, local, countOn, normalizeProfile, recordMatch,
   createHost, hostReceive, hostStep, hostSnapshot, createGuest, guestMove, guestMessage, guestStep, guestReceive,
 } from '../games/sling-puck/sim.mjs';
@@ -139,7 +139,7 @@ assert(stats['easy-normal'].hiWins > 0.7 && stats['normal-hard'].hiWins > 0.7, '
 for (const k of ['easy-normal', 'hard-hard']) assert(stats[k].median > 10 && stats[k].median < 60, `${k} rounds are short but not instant, median ${stats[k].median.toFixed(1)}s`);
 assert(playOut(3, [null, 'easy']).x.winner === 1, 'doing nothing loses, even to Easy');
 m = createMatch({ bots: [null, null] });
-run(m, WIDEN_AT + 60);
+run(m, BUZZER + 30);
 assert(m.gap === GAP_MAX && m.gap > GAP, 'the gap opens up in a long round');
 
 assert(m.phase === 'play' && m.events.some((e) => e.type === 'sudden'), 'a level round goes to sudden death at the buzzer');
@@ -198,9 +198,16 @@ run(m, 12, (x) => seen.push(x.gapX));
 assert(STAGES[2].sway > 0 && Math.max(...seen) > 65 && Math.min(...seen) < 35, 'the deadline moves both ways');
 for (const s of STAGES) for (const [x] of s.mugs) assert(x - MUG_R > 2 * SCOPE_MAX && 100 - x - MUG_R > 2 * SCOPE_MAX, s.id + ' mugs leave room for any puck to pass');
 
+for (const limit of [30, 180]) {
+  const x = createMatch({ bots: [null, null], limit });
+  let sudden = 0;
+  run(x, limit + 5, () => { for (const e of x.events.splice(0)) if (e.type === 'sudden') sudden = x.roundTime; });
+  assert(Math.abs(sudden - limit) < 0.1, `a ${limit}s round reaches its buzzer on time`);
+}
+
 // Online: a host and a guest on a slow, uneven network, both slinging.
 for (const [delay, jitter] of [[1, 0], [6, 3], [18, 10]]) {
-  const h = createHost(createMatch({ seed: 7, stage: 2, bots: ['hard', null] }));
+  const h = createHost(createMatch({ seed: 7, stage: 2, bots: ['hard', null], limit: 45 }));
   const g = createGuest();
   const wires = { up: [], down: [] };
   let wobble = 5;
@@ -245,6 +252,7 @@ for (const [delay, jitter] of [[1, 0], [6, 3], [18, 10]]) {
   }
   const lag = `with ${Math.round((delay / 120) * 1000)}ms each way`;
   assert(g.m.phase === 'over' && g.m.winner === 1 - h.m.winner, `${lag}: both screens agree who won`);
+  assert(g.m.limit === 45, `${lag}: the guest plays with the host's round time`);
   assert(g.m.score[0] === h.m.score[1] && g.m.score[1] === h.m.score[0], `${lag}: both screens agree on the score`);
   assert(h.m.shots[1] > 5 && h.m.through[1] > 0, `${lag}: the guest can sling pucks through, ${h.m.shots[1]} shots`);
   assert(instant, `${lag}: the guest's shot leaves the band at once`);

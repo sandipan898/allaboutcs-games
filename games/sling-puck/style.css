@@ -73,6 +73,12 @@ h2 { margin: 0; font-size: 34px; }
 .diff-btn b, .diff-btn small { display: block; }
 .diff-btn small { color: var(--muted); font-size: 12px; letter-spacing: -0.2px; white-space: nowrap; }
 .diff-btn.on { border-color: var(--a); background: rgba(34, 211, 255, 0.18); }
+.time-row { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 15px; }
+.time-row.hidden { display: none; }
+.time-row span { margin-right: 6px; color: var(--muted); }
+.time-row output { min-width: 52px; font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.time-row button { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); font-size: 22px; font-weight: 900; line-height: 1; }
+.time-row button:disabled { opacity: 0.35; cursor: default; }
 .badge { padding: 6px 14px; border-radius: 999px; background: var(--gold); color: #1a1204; font-weight: 900; font-size: 13px; }
 .results { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
 .results div { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 4px; }
