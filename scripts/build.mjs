@@ -23,7 +23,7 @@ const UMAMI_WEBSITE_ID = process.env.UMAMI_WEBSITE_ID ?? '09b10484-9c41-4f04-8fa
 // Only the public hostname reports, so localhost and Vercel preview URLs don't pollute the stats.
 const UMAMI_DOMAINS = process.env.UMAMI_DOMAINS || new URL(SITE_URL).hostname;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const RESERVED = new Set(['shared', 'api', 'assets', 'games.json', 'sitemap.xml', 'robots.txt', '404']);
+const RESERVED = new Set(['shared', 'new-year-2027', 'api', 'assets', 'games.json', 'sitemap.xml', 'robots.txt', '404']);
 // Files that describe a game's source but should never be published.
 const SOURCE_ONLY = new Set(['game.json', 'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'node_modules', 'src', 'README.md', '.DS_Store', 'sim.mjs', 'game.mjs']);
 
@@ -172,6 +172,9 @@ buildHub(shown);
 writeIndexes(shown.filter((g) => g.status === 'live'));
 const tracked = addAnalytics();
 console.log(tracked ? `  Umami on ${tracked} page(s), reporting from ${UMAMI_DOMAINS}` : '  Umami disabled');
+// The New Year greeting is unlisted, and copied after addAnalytics() on purpose: its links carry
+// a private note after the #, and Umami reports full URLs including the hash.
+cpSync(join(ROOT, 'new-year-2027'), join(DIST, 'new-year-2027'), { recursive: true, filter: (p) => !p.endsWith('.DS_Store') });
 
 const skipped = games.length - shown.length;
 console.log(`\u2714 dist/ ready in ${Date.now() - started}ms` + (skipped ? ` (${skipped} draft game(s) skipped)` : ''));
