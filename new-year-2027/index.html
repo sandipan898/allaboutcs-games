@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>7 is calling you</title>
+  <meta name="description" content="Pick up. It's about 2027." />
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#2443e6" />
+  <meta property="og:title" content="7 is calling you" />
+  <meta property="og:description" content="Pick up. It's about 2027." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 142'%3E%3Cpath d='M26 28H94C84 58 58 84 52 118' fill='none' stroke='%231a1433' stroke-width='42' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M26 28H94C84 58 58 84 52 118' fill='none' stroke='%23ff7a1a' stroke-width='32' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="preload" href="fonts/bagel.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <section id="make" class="scene" hidden>
+    <form id="form" autocomplete="off">
+      <div class="make-top"><span data-digit="7"></span><h1>Who should 7 call?</h1></div>
+      <label>Her name<input name="to" maxlength="18" required placeholder="What you actually call her" /></label>
+      <label>Your name<input name="from" maxlength="24" required /></label>
+      <label>Something only you two would get <small>optional</small>
+        <input name="joke" maxlength="60" placeholder="the samosa incident" /></label>
+      <label>Your note<textarea name="note" rows="5" maxlength="420" required></textarea></label>
+      <button class="btn" type="submit">Make it</button>
+      <div id="made" hidden>
+        <label>Her link<input id="link" readonly /></label>
+        <div class="row"><button class="btn" type="button" id="copy">Copy link</button><a class="btn ghost" id="preview">Play it first</a></div>
+        <p id="localwarn" hidden>This link only opens on your own Wi-Fi. Put the page online before you send it.</p>
+      </div>
+    </form>
+  </section>
+
+  <section id="call" class="scene" hidden>
+    <header><p id="callState">Incoming call</p><h1>7</h1><p id="callSub">from 2027</p></header>
+    <div class="bubble" hidden></div>
+    <div class="hero ringing" data-digit="7"></div>
+    <div class="callbar">
+      <div><button id="decline" class="round no" aria-label="Decline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18"/></svg></button><span id="declineText">Decline</span></div>
+      <div><button id="answer" class="round yes" aria-label="Answer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg></button><span>Answer</span></div>
+    </div>
+    <button class="btn next" hidden>I’ll deal with him</button>
+  </section>
+
+  <section id="evict" class="scene" hidden>
+    <div class="bubble" hidden></div>
+    <div class="year">
+      <span data-digit="2"></span><span data-digit="0"></span><span data-digit="2"></span>
+      <span class="slot"><button id="six" data-digit="6" aria-label="Throw 6 out"></button><span id="seven" data-digit="7" hidden></span></span>
+    </div>
+    <p class="hint" id="evictHint">Grab 6 and throw him out</p>
+  </section>
+
+  <section id="pack" class="scene" hidden>
+    <div class="pack-top"><div class="hero" data-digit="7"></div><div class="bubble" hidden></div></div>
+    <div id="items"></div>
+    <button class="btn next" disabled>Pick 3</button>
+  </section>
+
+  <section id="midnight" class="scene" hidden>
+    <canvas id="sky"></canvas>
+    <h2 id="hny" hidden>Happy New Year</h2>
+    <div class="bubble" hidden></div>
+    <div class="hero" data-digit="7"></div>
+    <button id="hold" hidden><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><circle id="ring" cx="60" cy="60" r="54" pathLength="100"/></svg><span id="holdText">Hold</span></button>
+    <p class="hint" id="skyHint" hidden>Tap the sky</p>
+    <button class="btn next" hidden></button>
+    <article id="note" hidden>
+      <h2 id="noteTo"></h2>
+      <p id="noteText"></p>
+      <p id="noteFrom"></p>
+      <fieldset>
+        <legend>Good for</legend>
+        <div id="coupons"></div>
+        <p class="fine">No expiry. No pressure.</p>
+      </fieldset>
+      <button class="btn" id="reply"></button>
+      <p class="links"><button id="again">Play again</button><a id="edit" href="./" hidden>Edit</a></p>
+    </article>
+  </section>
+
+  <p id="tap" aria-hidden="true" hidden>tap</p>
+  <button id="mute" aria-pressed="false" aria-label="Mute sound" hidden>Sound on</button>
+  <script src="app.js"></script>
+</body>
+</html>

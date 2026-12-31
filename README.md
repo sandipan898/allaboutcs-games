@@ -17,6 +17,7 @@ Free browser games, each served at its own path on one domain:
 apps/hub/            Landing page; game cards are generated at build time
 games/<slug>/        One folder per game, published at /<slug>/
   game.json          Manifest: title, tagline, tags, accent colours, cover, status
+new-year-2027/       Unlisted New Year greeting at /new-year-2027/, kept out of the hub, sitemap and analytics
 packages/shared/     Brand tokens and favicon, published at /shared/
 scripts/build.mjs    Assembles everything into dist/ (what Vercel serves)
 scripts/new-game.mjs Scaffolds a new draft game
